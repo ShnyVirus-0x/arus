@@ -34,36 +34,32 @@ Aplikasi pencatat keuangan pribadi untuk iPhone. **Semua data tersimpan lokal di
 - `recognizeText(uri)` — OCR dengan **Apple Vision** (bahasa id-ID/en-US, koreksi bahasa dimatikan agar angka tidak "dibetulkan").
 - `extractPdfText(uri, password?)` — teks PDF per baris dengan **PDFKit**, mendukung PDF terkunci.
 
-## Menjalankan
+## Memasang di iPhone (gratis, lewat SideStore)
 
-Aplikasi memakai modul native sendiri (OCR & PDF), jadi **tidak bisa dibuka di Expo Go**. Dibutuhkan *development build*.
+Tanpa Apple Developer berbayar. SideStore menandatangani aplikasi dengan **Apple ID biasa** dan memperpanjangnya otomatis setiap 7 hari langsung dari iPhone.
 
-### Tanpa Mac (EAS Build di cloud)
+1. **Pasang SideStore** dengan mengikuti panduan resmi di [sidestore.io](https://sidestore.io). Ini butuh komputer (Windows/Mac) **sekali saja**. Unduh hanya dari situs resmi.
+2. **Buat file Arus.ipa:** di GitHub buka tab **Actions** → **Build IPA (SideStore)** → **Run workflow**. Tunggu sekitar 30–40 menit.
+3. **Unduh di iPhone:** buka halaman **Releases** repo ini di Safari (login GitHub), lalu unduh **Arus.ipa** dari rilis terbaru.
+4. **Pasang:** buka **Arus.ipa** di aplikasi File → **Bagikan** → **SideStore**. Atau dari SideStore: **My Apps** → **+** → pilih file.
+5. **Pertama kali dibuka:** iOS mungkin meminta **Developer Mode** (Pengaturan → Privasi & Keamanan → Mode Pengembang) dan mempercayai Apple ID Anda (Pengaturan → Umum → VPN & Manajemen Perangkat).
 
-Butuh akun Apple Developer (USD 99/tahun) dan akun Expo gratis.
+Catatan:
 
-```bash
-npm install
-npx eas-cli@latest login
-npx eas-cli@latest build:configure
-npx eas-cli@latest device:create          # daftarkan iPhone Anda
-npx eas-cli@latest build --profile development --platform ios
-```
+- Biarkan iPhone tersambung internet minimal seminggu sekali agar SideStore bisa memperpanjang aplikasi. Jika telat, aplikasi tidak bisa dibuka sampai diperpanjang lagi, tetapi **data tidak hilang** selama aplikasi tidak dihapus.
+- **Update:** jalankan lagi langkah 2–4. Memasang versi baru di atas versi lama tidak menghapus data.
+- Batas Apple ID gratis: maksimal 3 aplikasi sideload aktif (SideStore memakai 1 slot).
+- Buat **cadangan terenkripsi** secara rutin (Lainnya → Buat cadangan) dan simpan di iCloud Drive.
+- Build ini sengaja tanpa izin push notification server (tidak didukung Apple ID gratis). Pengingat tagihan memakai notifikasi lokal, jadi tetap berfungsi.
 
-Pasang hasil build di iPhone lewat tautan dari EAS, lalu jalankan server pengembangan:
+## Pengembangan (development build)
 
-```bash
-npm start
-```
+Aplikasi memakai modul native sendiri (OCR & PDF), jadi **tidak bisa dibuka di Expo Go**. Untuk mengembangkan dengan Mac + Xcode: `npm install`, lalu `npm run ios`.
 
-### Dengan Mac + Xcode
+## CI & kuota GitHub Actions
 
-```bash
-npm install
-npm run ios
-```
-
-Sebelum build pertama, ganti `ios.bundleIdentifier` di `app.json` (saat ini `com.example.arus`) dengan ID milik Anda, mis. `com.namaanda.arus`.
+- Setiap push: typecheck, lint, dan test (runner Linux, murah).
+- Build iOS (runner macOS) **hanya manual**, karena di repo private menit macOS dihitung 10×: **Build IPA (SideStore)** untuk rilis, dan **CI → Run workflow** untuk smoke test di simulator.
 
 ## Perintah
 

@@ -1,0 +1,98 @@
+name: Build IPA (SideStore)
+
+# File .ipa TANPA tanda tangan untuk dipasang lewat SideStore (Apple ID gratis).
+# SideStore yang menandatangani ulang & memperpanjangnya otomatis tiap 7 hari.
+# Dijalankan manual (Actions → Build IPA → Run workflow) atau saat push tag v*.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # membuat GitHub Release berisi Arus.ipa
+
+concurrency:
+  group: ipa
+  cancel-in-progress: false
+
+env:
+  EXPO_NO_TELEMETRY: 1
+
+jobs:
+  ipa:
+    name: Build Arus.ipa
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - run: npm ci
+
+      # Jangan pernah merilis build yang test-nya gagal.
+      - run: npm test -- --ci
+
+      - name: Prebuild
+        run: |
+          npx expo prebuild --platform ios --clean
+          if [ ! -f ios/Arus.xcworkspace/contents.xcworkspacedata ] || [ ! -f ios/Podfile.lock ]; then
+            echo "::error::pod install gagal; lihat log langkah ini."
+            exit 1
+          fi
+          # Apple ID gratis tidak mendukung push notification server; pastikan tidak diminta.
+          if grep -q "aps-environment" ios/Arus/Arus.entitlements; then
+            echo "::error::Entitlement aps-environment masih ada; SideStore dengan Apple ID gratis akan gagal."
+            exit 1
+          fi
+        env:
+          CI: 1
+
+      - name: Archive untuk iPhone (tanpa tanda tangan)
+        run: |
+          xcodebuild \
+            -workspace ios/Arus.xcworkspace \
+            -scheme Arus \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Arus.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive > build.log 2>&1 || { grep -E "error:" build.log | head -50; exit 1; }
+
+      - name: Kemas Arus.ipa
+        run: |
+          APP=build/Arus.xcarchive/Products/Applications/Arus.app
+          test -d "$APP" || { echo "::error::Arus.app tidak ditemukan di archive"; exit 1; }
+          mkdir -p dist/Payload
+          cp -R "$APP" dist/Payload/
+          (cd dist && zip -qry Arus.ipa Payload)
+          VERSION=$(node -p "require('./app.json').expo.version")
+          echo "TAG=v${VERSION}-build.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "SHA256=$(shasum -a 256 dist/Arus.ipa | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          ls -lh dist/Arus.ipa
+
+      - name: Terbitkan GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" dist/Arus.ipa \
+            --target "$GITHUB_SHA" \
+            --title "Arus $TAG" \
+            --notes "Pasang lewat SideStore: unduh **Arus.ipa** di iPhone, lalu buka dengan SideStore (Bagikan → SideStore). Memperbarui versi lama tidak menghapus data.
+
+          Commit: $GITHUB_SHA
+          SHA-256: \`$SHA256\`"
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ipa-build-log
+          path: build.log
+          if-no-files-found: ignore

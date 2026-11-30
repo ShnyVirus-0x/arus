@@ -32,11 +32,12 @@ jobs:
       - run: npm test -- --ci
 
   # Build iOS memakai runner macOS (repo private: menit dihitung 10x), jadi hanya
-  # dijalankan untuk master atau manual lewat tombol "Run workflow".
+  # dijalankan manual lewat tombol "Run workflow". Build IPA (ipa.yml) juga
+  # membuktikan aplikasi bisa di-compile.
   ios:
     name: Build iOS (simulator) + smoke test
     needs: checks
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 90
     steps:

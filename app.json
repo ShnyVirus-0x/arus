@@ -12,7 +12,7 @@
     ],
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.example.arus",
+      "bundleIdentifier": "com.shnyvirus.arus",
       "supportsTablet": false,
       "config": {
         "usesNonExemptEncryption": false
@@ -52,7 +52,12 @@
           "microphonePermission": false
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
       "expo-sqlite"
     ],
     "experiments": {
