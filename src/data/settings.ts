@@ -10,10 +10,21 @@ let current: Settings = DEFAULT_SETTINGS;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-/** Dipanggil sekali saat startup, sebelum layar dirender. */
+/** Gabungkan dengan default & buang nilai tak valid (mis. dari file cadangan lama). */
+function sanitize(input: Partial<Settings> | undefined): Settings {
+  const merged = { ...DEFAULT_SETTINGS, ...input };
+  return {
+    payday: Number.isInteger(merged.payday) && merged.payday >= 1 && merged.payday <= 31 ? merged.payday : DEFAULT_SETTINGS.payday,
+    weekendRule: merged.weekendRule === 'previous-workday' ? 'previous-workday' : 'none',
+    displayName: typeof merged.displayName === 'string' ? merged.displayName.slice(0, 40) : '',
+    lockEnabled: merged.lockEnabled === true,
+    billReminders: merged.billReminders === true,
+  };
+}
+
+/** Dipanggil saat startup, sebelum layar dirender. */
 export async function loadSettings(): Promise<void> {
-  const stored = await database.localStorage.get<Partial<Settings>>(KEY);
-  current = { ...DEFAULT_SETTINGS, ...stored };
+  current = sanitize(await database.localStorage.get<Partial<Settings>>(KEY));
   emit();
 }
 
@@ -23,6 +34,17 @@ export async function updateSettings(patch: Partial<Settings>): Promise<void> {
   await database.localStorage.set(KEY, next);
   current = next;
   emit();
+}
+
+export async function replaceSettings(settings: Partial<Settings>): Promise<void> {
+  const next = sanitize(settings);
+  await database.localStorage.set(KEY, next);
+  current = next;
+  emit();
+}
+
+export function getSettings(): Settings {
+  return current;
 }
 
 export function useSettings(): Settings {

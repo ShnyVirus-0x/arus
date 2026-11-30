@@ -9,18 +9,25 @@ import type { TransactionLookup } from './grouping';
 const EMPTY_ACCOUNTS: Account[] = [];
 const EMPTY_CATEGORIES: Category[] = [];
 
-/** Akun & kategori aktif beserta peta id → objek untuk lookup cepat O(1) di daftar. */
+/**
+ * Akun & kategori. `lookup` memuat SEMUA (termasuk diarsipkan) agar riwayat lama tetap
+ * menampilkan nama yang benar; `activeAccounts`/`activeCategories` untuk pilihan di form.
+ */
 export function useLookup() {
-  const accounts = useObservable(observeAccounts, [], EMPTY_ACCOUNTS);
-  const categories = useObservable(observeCategories, [], EMPTY_CATEGORIES);
+  const allAccounts = useObservable(observeAccounts, [], EMPTY_ACCOUNTS);
+  const allCategories = useObservable(observeCategories, [], EMPTY_CATEGORIES);
 
-  const lookup = useMemo<TransactionLookup>(
-    () => ({
-      accounts: new Map(accounts.map((a) => [a.id, a])),
-      categories: new Map(categories.map((c) => [c.id, c])),
-    }),
-    [accounts, categories],
-  );
-
-  return { accounts, categories, lookup };
+  return useMemo(() => {
+    const lookup: TransactionLookup = {
+      accounts: new Map(allAccounts.map((a) => [a.id, a])),
+      categories: new Map(allCategories.map((c) => [c.id, c])),
+    };
+    return {
+      allAccounts,
+      allCategories,
+      accounts: allAccounts.filter((a) => !a.isArchived),
+      categories: allCategories.filter((c) => !c.isArchived),
+      lookup,
+    };
+  }, [allAccounts, allCategories]);
 }

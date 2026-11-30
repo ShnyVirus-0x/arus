@@ -1,57 +1,98 @@
-import { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle, G } from 'react-native-svg';
 
 import { observeTransactionsBetween } from '@/data/repositories';
 import { useSettings } from '@/data/settings';
 import type { Transaction } from '@/domain/types';
 import { computeCashflow, spentByCategory } from '@/features/accounts/balance';
-import { getPayPeriod } from '@/features/budget/period';
+import { getPayPeriod, getPreviousPayPeriod, isInPeriod } from '@/features/budget/period';
+import { categoryChanges, lastPeriods, projection, summarize } from '@/features/reports/insights';
 import { useLookup } from '@/features/transactions/useLookup';
 import { useObservable } from '@/hooks/useObservable';
 import { useToday } from '@/hooks/useToday';
-import { formatRupiah } from '@/lib/money';
-import { Card, EmptyState, IconCircle, ProgressBar } from '@/ui/components';
+import { MONTHS_SHORT } from '@/lib/date';
+import { formatRupiah, formatRupiahCompact } from '@/lib/money';
+import { Card, EmptyState, IconCircle } from '@/ui/components';
+import { Icon } from '@/ui/Icon';
 import { colors, spacing, type } from '@/ui/theme';
 
 const EMPTY: Transaction[] = [];
+const PERIODS = 6;
+const R = 60;
+const C = 2 * Math.PI * R;
 
-/** Versi awal laporan: arus kas & pengeluaran per kategori periode berjalan. Grafik menyusul. */
 export default function ReportsScreen() {
   const insets = useSafeAreaInsets();
   const today = useToday();
   const { payday, weekendRule } = useSettings();
   const { lookup } = useLookup();
-  const period = useMemo(() => getPayPeriod(today, payday, weekendRule), [today, payday, weekendRule]);
-  const txs = useObservable(() => observeTransactionsBetween(period.start, period.end), [period.start.getTime(), period.end.getTime()], EMPTY);
+  const [offset, setOffset] = useState(0);
 
-  const cashflow = useMemo(() => computeCashflow(txs), [txs]);
+  const current = useMemo(() => getPayPeriod(today, payday, weekendRule), [today, payday, weekendRule]);
+  const periods = useMemo(() => lastPeriods(current, PERIODS, payday, weekendRule), [current, payday, weekendRule]);
+  const selected = periods[PERIODS - 1 + offset];
+  const previous = useMemo(() => getPreviousPayPeriod(selected, payday, weekendRule), [selected, payday, weekendRule]);
+
+  // Satu query untuk seluruh rentang grafik + periode pembanding.
+  const rangeStart = useMemo(() => getPreviousPayPeriod(periods[0], payday, weekendRule).start, [periods, payday, weekendRule]);
+  const txs = useObservable(() => observeTransactionsBetween(rangeStart, current.end), [rangeStart.getTime(), current.end.getTime()], EMPTY);
+
+  const inSelected = useMemo(() => txs.filter((t) => isInPeriod(t.occurredAt, selected)), [txs, selected]);
+  const cashflow = useMemo(() => computeCashflow(inSelected), [inSelected]);
+  const summaries = useMemo(() => summarize(periods, txs), [periods, txs]);
   const byCategory = useMemo(
     () =>
-      [...spentByCategory(txs).entries()]
-        .map(([id, amount]) => ({ category: lookup.categories.get(id), amount }))
+      [...spentByCategory(inSelected).entries()]
+        .map(([id, amount]) => ({ id, category: lookup.categories.get(id), amount }))
         .sort((a, b) => b.amount - a.amount),
-    [txs, lookup],
+    [inSelected, lookup],
   );
+  const changes = useMemo(() => categoryChanges(txs, selected, previous), [txs, selected, previous]);
+  const isCurrent = offset === 0;
+  const proj = projection(cashflow.expense, selected);
   const savingRate = cashflow.income > 0 ? Math.round((cashflow.net / cashflow.income) * 100) : null;
+  const topIncrease = changes.find((c) => c.changeRatio !== null && c.changeRatio >= 0.15 && c.current - c.previous >= 50_000);
+
+  // Donat: 5 kategori terbesar + "lainnya".
+  const top = byCategory.slice(0, 5);
+  const rest = byCategory.slice(5).reduce((s, x) => s + x.amount, 0);
+  const slices = [...top.map((x) => ({ key: x.id, color: x.category?.color ?? colors.textMuted, amount: x.amount })), ...(rest > 0 ? [{ key: 'rest', color: '#94A3B8', amount: rest }] : [])];
+  let acc = 0;
+
+  const maxBar = Math.max(1, ...summaries.flatMap((s) => [s.cashflow.income, s.cashflow.expense]));
+  const BAR_H = 130;
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingTop: insets.top + 12 }]}>
       <Text style={[type.largeTitle, { color: colors.text }]} accessibilityRole="header">
         Laporan
       </Text>
-      <Text style={[type.caption, { color: colors.textMuted, marginTop: -spacing.lg }]}>
-        Periode {period.label} · hari ke-{period.dayNumber} dari {period.totalDays}
-      </Text>
+
+      <View style={styles.periodRow}>
+        <Pressable onPress={() => setOffset((o) => Math.max(-(PERIODS - 1), o - 1))} disabled={offset <= -(PERIODS - 1)} accessibilityRole="button" accessibilityLabel="Periode sebelumnya" style={styles.arrow}>
+          <Icon name="chevron.left" size={18} color={offset <= -(PERIODS - 1) ? colors.border : colors.text} />
+        </Pressable>
+        <View style={{ alignItems: 'center' }}>
+          <Text style={[type.bodyStrong, { color: colors.text }]}>{selected.label}</Text>
+          <Text style={[type.small, { color: colors.textMuted }]}>{isCurrent ? `Hari ke-${selected.dayNumber} dari ${selected.totalDays}` : 'Periode gajian'}</Text>
+        </View>
+        <Pressable onPress={() => setOffset((o) => Math.min(0, o + 1))} disabled={isCurrent} accessibilityRole="button" accessibilityLabel="Periode berikutnya" style={styles.arrow}>
+          <Icon name="chevron.right" size={18} color={isCurrent ? colors.border : colors.text} />
+        </Pressable>
+      </View>
 
       <Card style={styles.pad}>
-        <Text style={[type.caption, { color: colors.textMuted }]}>Arus kas bersih</Text>
+        <View style={styles.between}>
+          <Text style={[type.caption, { color: colors.textMuted }]}>Arus kas bersih</Text>
+          {savingRate !== null ? (
+            <Text style={[styles.badge, { color: savingRate >= 0 ? '#166534' : colors.danger, backgroundColor: savingRate >= 0 ? '#DCFCE7' : colors.dangerSoft }]}>
+              {savingRate >= 0 ? `Menabung ${savingRate}%` : 'Defisit'}
+            </Text>
+          ) : null}
+        </View>
         <Text style={[type.title, { color: cashflow.net < 0 ? colors.expense : colors.text }]}>{formatRupiah(cashflow.net, 'always')}</Text>
-        {savingRate !== null ? (
-          <Text style={[type.caption, { color: savingRate >= 0 ? colors.income : colors.expense }]}>
-            {savingRate >= 0 ? `Menabung ${savingRate}% dari pemasukan` : 'Pengeluaran melebihi pemasukan'}
-          </Text>
-        ) : null}
         <View style={styles.grid}>
           <View style={styles.cell}>
             <Text style={[type.small, { color: colors.textMuted }]}>Pemasukan</Text>
@@ -69,36 +110,145 @@ export default function ReportsScreen() {
           Pengeluaran per kategori
         </Text>
         {byCategory.length === 0 ? (
-          <EmptyState icon="chart.bar" title="Belum ada pengeluaran" body="Data muncul setelah Anda mencatat pengeluaran di periode ini." />
+          <EmptyState icon="chart.pie.fill" title="Belum ada pengeluaran" body="Data muncul setelah Anda mencatat pengeluaran di periode ini." />
         ) : (
-          byCategory.map(({ category, amount }) => {
-            const ratio = cashflow.expense > 0 ? amount / cashflow.expense : 0;
-            return (
-              <View key={category?.id ?? 'unknown'} style={styles.catRow}>
-                <IconCircle icon={category?.icon ?? 'questionmark.circle'} color={category?.color ?? colors.textMuted} size={32} />
-                <View style={{ flex: 1, gap: 6 }}>
-                  <View style={styles.between}>
-                    <Text style={[type.body, { color: colors.text }]}>{category?.name ?? 'Tanpa kategori'}</Text>
-                    <Text style={[type.bodyStrong, { color: colors.text, fontVariant: ['tabular-nums'] }]}>{formatRupiah(amount)}</Text>
-                  </View>
-                  <ProgressBar ratio={ratio} color={category?.color ?? colors.textMuted} height={6} />
-                  <Text style={[type.small, { color: colors.textMuted }]}>{Math.round(ratio * 100)}% dari total</Text>
-                </View>
+          <>
+            <View
+              style={styles.donutWrap}
+              accessible
+              accessibilityRole="image"
+              accessibilityLabel={`Diagram pengeluaran: ${top.map((x) => `${x.category?.name ?? 'Tanpa kategori'} ${Math.round((x.amount / cashflow.expense) * 100)} persen`).join(', ')}`}>
+              <Svg width={170} height={170} viewBox="0 0 160 160">
+                <G rotation={-90} origin="80, 80">
+                  {slices.map((s) => {
+                    const len = (s.amount / cashflow.expense) * C;
+                    const el = <Circle key={s.key} cx={80} cy={80} r={R} stroke={s.color} strokeWidth={22} fill="none" strokeDasharray={`${Math.max(0, len - 1.5)} ${C}`} strokeDashoffset={-acc} />;
+                    acc += len;
+                    return el;
+                  })}
+                </G>
+              </Svg>
+              <View style={styles.donutLabel}>
+                <Text style={[type.small, { color: colors.textMuted }]}>Total</Text>
+                <Text style={[type.heading, { color: colors.text }]}>{formatRupiahCompact(cashflow.expense)}</Text>
               </View>
-            );
-          })
+            </View>
+            {byCategory.map(({ id, category, amount }) => {
+              const ch = changes.find((c) => c.categoryId === id);
+              return (
+                <View key={id} style={styles.legend}>
+                  <IconCircle icon={category?.icon ?? 'questionmark.circle'} color={category?.color ?? colors.textMuted} size={30} />
+                  <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                    {category?.name ?? 'Tanpa kategori'}
+                  </Text>
+                  {ch?.changeRatio != null && Math.abs(ch.changeRatio) >= 0.1 ? (
+                    <Text style={[type.small, { color: ch.changeRatio > 0 ? colors.expense : colors.income }]}>
+                      {ch.changeRatio > 0 ? '▲' : '▼'} {Math.round(Math.abs(ch.changeRatio) * 100)}%
+                    </Text>
+                  ) : null}
+                  <Text style={[type.small, { color: colors.textMuted, width: 36, textAlign: 'right' }]}>{Math.round((amount / cashflow.expense) * 100)}%</Text>
+                  <Text style={[type.caption, { color: colors.text, fontWeight: '600', width: 96, textAlign: 'right', fontVariant: ['tabular-nums'] }]}>{formatRupiah(amount)}</Text>
+                </View>
+              );
+            })}
+            <Text style={[type.small, { color: colors.textMuted }]}>▲▼ dibanding periode lalu pada hari yang sama.</Text>
+          </>
         )}
       </Card>
+
+      <Card style={styles.pad}>
+        <View style={styles.between}>
+          <Text style={[type.heading, { color: colors.text }]} accessibilityRole="header">
+            {PERIODS} periode terakhir
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 12 }}>
+            <Legend color={colors.primary} label="Masuk" />
+            <Legend color="#EA580C" label="Keluar" />
+          </View>
+        </View>
+        <View
+          style={[styles.bars, { height: BAR_H + 4 }]}
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={summaries.map((s) => `${s.period.label}: masuk ${formatRupiahCompact(s.cashflow.income)}, keluar ${formatRupiahCompact(s.cashflow.expense)}`).join('; ')}>
+          {summaries.map((s, i) => {
+            const active = i === PERIODS - 1 + offset;
+            return (
+              <Pressable key={s.period.label} onPress={() => setOffset(i - (PERIODS - 1))} style={styles.barGroup} accessibilityRole="button" accessibilityLabel={`Pilih periode ${s.period.label}`}>
+                <View style={[styles.bar, { height: Math.max(2, (s.cashflow.income / maxBar) * BAR_H), backgroundColor: colors.primary, opacity: active ? 1 : 0.45 }]} />
+                <View style={[styles.bar, { height: Math.max(2, (s.cashflow.expense / maxBar) * BAR_H), backgroundColor: '#EA580C', opacity: active ? 1 : 0.45 }]} />
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={styles.barLabels}>
+          {summaries.map((s, i) => (
+            <Text key={s.period.label} style={[type.small, { flex: 1, textAlign: 'center', color: i === PERIODS - 1 + offset ? colors.text : colors.textMuted, fontWeight: i === PERIODS - 1 + offset ? '700' : '500' }]}>
+              {MONTHS_SHORT[s.period.lastDay.getMonth()]}
+            </Text>
+          ))}
+        </View>
+      </Card>
+
+      <View style={{ gap: spacing.sm }}>
+        <Text style={[type.heading, { color: colors.text }]} accessibilityRole="header">
+          Catatan
+        </Text>
+        {isCurrent && cashflow.expense > 0 ? (
+          <Insight icon="chart.line.uptrend.xyaxis" color={colors.primary}>
+            Rata-rata {formatRupiah(proj.perDay)}/hari. Dengan laju ini, total pengeluaran periode ini sekitar <Text style={{ fontWeight: '700' }}>{formatRupiah(proj.projected)}</Text>.
+          </Insight>
+        ) : null}
+        {topIncrease ? (
+          <Insight icon="exclamationmark.triangle.fill" color={colors.expense}>
+            {lookup.categories.get(topIncrease.categoryId)?.name ?? 'Satu kategori'} naik <Text style={{ fontWeight: '700' }}>{Math.round((topIncrease.changeRatio ?? 0) * 100)}%</Text> dibanding periode lalu pada hari yang sama ({formatRupiah(topIncrease.previous)} → {formatRupiah(topIncrease.current)}).
+          </Insight>
+        ) : null}
+        {byCategory[0] ? (
+          <Insight icon={byCategory[0].category?.icon ?? 'tag.fill'} color={byCategory[0].category?.color ?? colors.textMuted}>
+            Pengeluaran terbesar: <Text style={{ fontWeight: '700' }}>{byCategory[0].category?.name ?? 'Tanpa kategori'}</Text> ({Math.round((byCategory[0].amount / cashflow.expense) * 100)}% dari total).
+          </Insight>
+        ) : null}
+        {cashflow.expense === 0 && cashflow.income === 0 ? <Text style={[type.caption, { color: colors.textMuted }]}>Belum ada data untuk periode ini.</Text> : null}
+      </View>
     </ScrollView>
+  );
+}
+
+function Legend({ color, label }: { color: string; label: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: color }} />
+      <Text style={[type.small, { color: colors.textMuted }]}>{label}</Text>
+    </View>
+  );
+}
+
+function Insight({ icon, color, children }: { icon: string; color: string; children: React.ReactNode }) {
+  return (
+    <Card style={styles.insight}>
+      <IconCircle icon={icon} color={color} size={34} />
+      <Text style={[type.caption, { color: colors.text, flex: 1, lineHeight: 19 }]}>{children}</Text>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: spacing.xl, paddingBottom: 48, gap: spacing.xl },
+  periodRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.surface, borderRadius: 18, paddingHorizontal: 4, marginTop: -spacing.sm },
+  arrow: { width: 44, height: 52, alignItems: 'center', justifyContent: 'center' },
   pad: { padding: spacing.lg, gap: spacing.md },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  badge: { fontSize: 12, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' },
   grid: { flexDirection: 'row', gap: 10 },
   cell: { flex: 1, backgroundColor: '#F7F8FA', borderRadius: 14, padding: 12, gap: 2 },
-  catRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
-  between: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  donutWrap: { alignItems: 'center', justifyContent: 'center', height: 176 },
+  donutLabel: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  legend: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
+  bars: { flexDirection: 'row', alignItems: 'flex-end', borderBottomWidth: 1, borderBottomColor: colors.border },
+  barGroup: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 3, height: '100%' },
+  bar: { width: 12, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
+  barLabels: { flexDirection: 'row', marginTop: -spacing.xs },
+  insight: { flexDirection: 'row', gap: 12, padding: 14, alignItems: 'flex-start' },
 });

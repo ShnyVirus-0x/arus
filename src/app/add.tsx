@@ -1,73 +1,102 @@
+import DateTimePicker from '@react-native-community/datetimepicker';
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { createTransaction, ValidationError } from '@/data/repositories';
-import type { TransactionType } from '@/domain/types';
+import { createTransaction, deleteTransaction, getTransaction, updateTransaction, ValidationError } from '@/data/repositories';
+import type { Transaction, TransactionType } from '@/domain/types';
 import { applyKey, digitsToAmount, type KeypadKey } from '@/features/transactions/amountInput';
 import { useLookup } from '@/features/transactions/useLookup';
-import { addDays, formatShortDate, formatTime } from '@/lib/date';
 import { formatRupiah } from '@/lib/money';
+import { deleteReceiptImage, receiptUri } from '@/services/receipts';
+import { HeaderAction, OptionPills, ScreenHeader } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
-import { colors, MIN_TOUCH, radius, spacing, tint, type } from '@/ui/theme';
+import { colors, radius, spacing, type } from '@/ui/theme';
 
 const TYPES: { id: TransactionType; label: string; color: string }[] = [
   { id: 'expense', label: 'Pengeluaran', color: colors.expense },
   { id: 'income', label: 'Pemasukan', color: colors.income },
   { id: 'transfer', label: 'Transfer', color: colors.primary },
 ];
-
 const KEYS: KeypadKey[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'backspace'];
-const DAY_OPTIONS = [
-  { offset: 0, label: 'Hari ini' },
-  { offset: -1, label: 'Kemarin' },
-  { offset: -2, label: '2 hari lalu' },
-];
-
 const isTxType = (v: unknown): v is TransactionType => v === 'expense' || v === 'income' || v === 'transfer';
 
+/** Tambah (tanpa `id`) atau edit (dengan `id`) transaksi. */
 export default function AddTransactionScreen() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ type?: string }>();
-  const { accounts, categories } = useLookup();
+  const params = useLocalSearchParams<{ type?: string; id?: string }>();
+  const editId = typeof params.id === 'string' ? params.id : null;
+  const { accounts, categories, lookup } = useLookup();
 
+  const [loaded, setLoaded] = useState<Transaction | null>(null);
   const [txType, setTxType] = useState<TransactionType>(isTxType(params.type) ? params.type : 'expense');
   const [digits, setDigits] = useState('');
-  // Pilihan pengguna (null = belum memilih). Nilai efektif diturunkan di bawah,
-  // sehingga default selalu valid tanpa useEffect + setState berantai.
   const [pickedCategoryId, setCategoryId] = useState<string | null>(null);
   const [pickedAccountId, setAccountId] = useState<string | null>(null);
   const [pickedToAccountId, setToAccountId] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const [dayOffset, setDayOffset] = useState(0);
+  const [occurredAt, setOccurredAt] = useState(() => new Date());
   const [saving, setSaving] = useState(false);
+  const [maxDate] = useState(() => new Date(Date.now() + 86_400_000));
 
-  const typeCategories = useMemo(
-    () => categories.filter((c) => c.type === (txType === 'income' ? 'income' : 'expense')),
-    [categories, txType],
-  );
+  // Mode edit: muat transaksi sekali (data dari DB = sistem eksternal, jadi setState di callback wajar).
+  useEffect(() => {
+    if (!editId) return;
+    let alive = true;
+    getTransaction(editId).then((tx) => {
+      if (!alive) return;
+      if (!tx) {
+        Alert.alert('Transaksi tidak ditemukan', 'Mungkin sudah dihapus.');
+        router.back();
+        return;
+      }
+      setLoaded(tx);
+      setTxType(tx.type);
+      setDigits(String(tx.amount));
+      setCategoryId(tx.categoryId);
+      setAccountId(tx.accountId);
+      setToAccountId(tx.toAccountId);
+      setNote(tx.note);
+      setOccurredAt(new Date(tx.occurredAt));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [editId]);
 
-  const accountId =
-    pickedAccountId && accounts.some((a) => a.id === pickedAccountId) ? pickedAccountId : (accounts[0]?.id ?? null);
+  // Saat edit, akun/kategori yang kini diarsipkan tetap bisa dipertahankan.
+  const accountOptions = useMemo(() => {
+    const extra = [loaded?.accountId, loaded?.toAccountId].flatMap((id) => {
+      const a = id ? lookup.accounts.get(id) : undefined;
+      return a && a.isArchived ? [a] : [];
+    });
+    return [...accounts, ...extra];
+  }, [accounts, loaded, lookup]);
+
+  const typeCategories = useMemo(() => {
+    const t = txType === 'income' ? 'income' : 'expense';
+    const list = categories.filter((c) => c.type === t);
+    const archived = loaded?.categoryId ? lookup.categories.get(loaded.categoryId) : undefined;
+    return archived?.isArchived && archived.type === t ? [...list, archived] : list;
+  }, [categories, txType, loaded, lookup]);
+
+  // Nilai efektif diturunkan (bukan useEffect+setState) agar default selalu valid.
+  const accountId = pickedAccountId && accountOptions.some((a) => a.id === pickedAccountId) ? pickedAccountId : (accountOptions[0]?.id ?? null);
   const categoryId =
-    txType === 'transfer'
-      ? null
-      : typeCategories.some((c) => c.id === pickedCategoryId)
-        ? pickedCategoryId
-        : (typeCategories[0]?.id ?? null);
+    txType === 'transfer' ? null : typeCategories.some((c) => c.id === pickedCategoryId) ? pickedCategoryId : (typeCategories[0]?.id ?? null);
   const toAccountId =
     txType !== 'transfer'
       ? null
-      : pickedToAccountId && pickedToAccountId !== accountId && accounts.some((a) => a.id === pickedToAccountId)
+      : pickedToAccountId && pickedToAccountId !== accountId && accountOptions.some((a) => a.id === pickedToAccountId)
         ? pickedToAccountId
-        : (accounts.find((a) => a.id !== accountId)?.id ?? null);
+        : (accountOptions.find((a) => a.id !== accountId)?.id ?? null);
 
   const amount = digitsToAmount(digits);
   const meta = TYPES.find((t) => t.id === txType)!;
   const sign = txType === 'expense' ? '−' : txType === 'income' ? '+' : '';
-  const occurredAt = addDays(new Date(), dayOffset);
 
   const onKey = (key: KeypadKey) => {
     Haptics.selectionAsync();
@@ -78,16 +107,9 @@ export default function AddTransactionScreen() {
     if (saving) return;
     setSaving(true);
     try {
-      await createTransaction({
-        type: txType,
-        amount,
-        accountId: accountId ?? '',
-        toAccountId,
-        categoryId,
-        note,
-        occurredAt: occurredAt.getTime(),
-        source: 'manual',
-      });
+      const input = { type: txType, amount, accountId: accountId ?? '', toAccountId, categoryId, note, occurredAt: occurredAt.getTime() };
+      if (editId) await updateTransaction(editId, input);
+      else await createTransaction({ ...input, source: 'manual' });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.back();
     } catch (e) {
@@ -97,29 +119,39 @@ export default function AddTransactionScreen() {
     }
   };
 
+  const onDelete = () => {
+    if (!editId) return;
+    Alert.alert('Hapus transaksi?', 'Saldo akun akan dihitung ulang. Tindakan ini tidak bisa dibatalkan.', [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Hapus',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            deleteReceiptImage(await deleteTransaction(editId));
+            router.back();
+          } catch (e) {
+            Alert.alert('Gagal menghapus', String(e));
+          }
+        },
+      },
+    ]);
+  };
+
   return (
     <View style={[styles.root, { paddingBottom: insets.bottom }]}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Tutup" style={styles.headerBtn}>
-          <Icon name="xmark" size={18} color={colors.text} />
-        </Pressable>
-        <Text style={[type.heading, { color: colors.text }]} accessibilityRole="header">
-          Transaksi baru
-        </Text>
-        <View style={styles.headerBtn} />
-      </View>
+      <ScreenHeader
+        close
+        title={editId ? 'Ubah transaksi' : 'Transaksi baru'}
+        action={editId ? <HeaderAction icon="trash" label="Hapus transaksi" onPress={onDelete} /> : null}
+      />
 
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
         <View style={styles.segment} accessibilityRole="tablist">
           {TYPES.map((t) => {
             const on = t.id === txType;
             return (
-              <Pressable
-                key={t.id}
-                onPress={() => setTxType(t.id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                style={[styles.segmentItem, on && styles.segmentOn]}>
+              <Pressable key={t.id} onPress={() => setTxType(t.id)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={[styles.segmentItem, on && styles.segmentOn]}>
                 <Text style={[type.caption, { fontWeight: '600', color: on ? t.color : colors.textMuted }]}>{t.label}</Text>
               </Pressable>
             );
@@ -158,37 +190,33 @@ export default function AddTransactionScreen() {
           </View>
         ) : null}
 
-        <View style={styles.block}>
-          <Text style={styles.label}>{txType === 'transfer' ? 'Dari akun' : txType === 'income' ? 'Masuk ke akun' : 'Dari akun'}</Text>
-          <AccountPicker accounts={accounts} value={accountId} onChange={setAccountId} />
-          {txType === 'transfer' ? (
-            <>
-              <Text style={[styles.label, { marginTop: spacing.sm }]}>Ke akun</Text>
-              <AccountPicker accounts={accounts.filter((a) => a.id !== accountId)} value={toAccountId} onChange={setToAccountId} />
-            </>
-          ) : null}
-        </View>
+        <OptionPills
+          label={txType === 'income' ? 'Masuk ke akun' : 'Dari akun'}
+          options={accountOptions.map((a) => ({ value: a.id, label: a.name, color: a.color }))}
+          value={accountId}
+          onChange={setAccountId}
+        />
+        {txType === 'transfer' ? (
+          <OptionPills
+            label="Ke akun"
+            options={accountOptions.filter((a) => a.id !== accountId).map((a) => ({ value: a.id, label: a.name, color: a.color }))}
+            value={toAccountId}
+            onChange={setToAccountId}
+          />
+        ) : null}
 
-        <View style={styles.block}>
-          <Text style={styles.label}>Waktu</Text>
-          <View style={styles.wrap}>
-            {DAY_OPTIONS.map((o) => {
-              const on = o.offset === dayOffset;
-              return (
-                <Pressable
-                  key={o.offset}
-                  onPress={() => setDayOffset(o.offset)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  style={[styles.pill, on ? styles.pillOn : styles.pillOff]}>
-                  <Text style={[type.caption, { fontWeight: '600', color: on ? colors.textOnDark : colors.text }]}>{o.label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={[type.caption, { color: colors.textMuted }]}>
-            {formatShortDate(occurredAt)} · {formatTime(occurredAt)}
-          </Text>
+        <View style={styles.dateRow}>
+          <Icon name="calendar" size={18} color={colors.textMuted} />
+          <Text style={[type.body, { color: colors.text, flex: 1 }]}>Waktu</Text>
+          <DateTimePicker
+            value={occurredAt}
+            mode="datetime"
+            display="compact"
+            locale="id-ID"
+            maximumDate={maxDate}
+            onValueChange={(_, date) => setOccurredAt(date)}
+            accessibilityLabel="Tanggal dan jam transaksi"
+          />
         </View>
 
         <View style={styles.noteBox}>
@@ -204,6 +232,13 @@ export default function AddTransactionScreen() {
             style={styles.noteInput}
           />
         </View>
+
+        {loaded?.receiptFile ? (
+          <View style={styles.block}>
+            <Text style={styles.label}>Foto struk</Text>
+            <Image source={{ uri: receiptUri(loaded.receiptFile) }} style={styles.receipt} contentFit="cover" accessibilityLabel="Foto struk" />
+          </View>
+        ) : null}
       </ScrollView>
 
       <View style={styles.keypadArea}>
@@ -217,11 +252,7 @@ export default function AddTransactionScreen() {
               accessibilityLabel={k === 'backspace' ? 'Hapus angka' : k}
               accessibilityHint={k === 'backspace' ? 'Tekan lama untuk menghapus semua' : undefined}
               style={({ pressed }) => [styles.key, pressed && { backgroundColor: colors.border }]}>
-              {k === 'backspace' ? (
-                <Icon name="delete.left" size={22} color={colors.text} />
-              ) : (
-                <Text style={styles.keyText}>{k}</Text>
-              )}
+              {k === 'backspace' ? <Icon name="delete.left" size={22} color={colors.text} /> : <Text style={styles.keyText}>{k}</Text>}
             </Pressable>
           ))}
         </View>
@@ -231,45 +262,15 @@ export default function AddTransactionScreen() {
           accessibilityRole="button"
           accessibilityState={{ disabled: saving || amount <= 0 }}
           style={({ pressed }) => [styles.save, (saving || amount <= 0) && { opacity: 0.45 }, pressed && { backgroundColor: colors.primaryPressed }]}>
-          <Text style={[type.bodyStrong, { color: colors.textOnDark }]}>{saving ? 'Menyimpan…' : 'Simpan transaksi'}</Text>
+          <Text style={[type.bodyStrong, { color: colors.textOnDark }]}>{saving ? 'Menyimpan…' : editId ? 'Simpan perubahan' : 'Simpan transaksi'}</Text>
         </Pressable>
       </View>
     </View>
   );
 }
 
-function AccountPicker({
-  accounts,
-  value,
-  onChange,
-}: {
-  accounts: { id: string; name: string; color: string }[];
-  value: string | null;
-  onChange: (id: string) => void;
-}) {
-  return (
-    <View style={styles.wrap}>
-      {accounts.map((a) => {
-        const on = a.id === value;
-        return (
-          <Pressable
-            key={a.id}
-            onPress={() => onChange(a.id)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: on }}
-            style={[styles.pill, on ? { backgroundColor: a.color, borderColor: a.color } : { backgroundColor: tint(a.color, '14'), borderColor: 'transparent' }]}>
-            <Text style={[type.caption, { fontWeight: '600', color: on ? colors.textOnDark : colors.text }]}>{a.name}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md, paddingTop: spacing.md },
-  headerBtn: { width: MIN_TOUCH, height: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
   form: { paddingHorizontal: spacing.xl, paddingBottom: spacing.xl, gap: spacing.lg },
   segment: { flexDirection: 'row', gap: 4, padding: 4, backgroundColor: colors.surfaceMuted, borderRadius: radius.md },
   segmentItem: { flex: 1, height: 38, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
@@ -280,12 +281,10 @@ const styles = StyleSheet.create({
   label: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   catItem: { width: '23%', flexGrow: 1, height: 72, borderRadius: 16, borderWidth: 2, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 2 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  pill: { minHeight: 38, paddingHorizontal: 14, borderRadius: radius.pill, justifyContent: 'center', borderWidth: 1 },
-  pillOn: { backgroundColor: colors.text, borderColor: colors.text },
-  pillOff: { backgroundColor: colors.surface, borderColor: '#D5D9E0' },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   noteBox: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   noteInput: { flex: 1, fontSize: 15, color: colors.text, paddingVertical: 12 },
+  receipt: { width: '100%', height: 220, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
   keypadArea: { backgroundColor: colors.background, paddingHorizontal: spacing.sm, paddingTop: 10, paddingBottom: spacing.md, gap: 10 },
   keypad: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   key: { width: '32%', flexGrow: 1, height: 50, borderRadius: 12, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },

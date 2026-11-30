@@ -5,19 +5,27 @@ Aplikasi pencatat keuangan pribadi untuk iPhone. **Semua data tersimpan lokal di
 - **Stack:** Expo SDK 58 · React Native 0.88 · TypeScript (strict) · Expo Router · WatermelonDB (SQLite)
 - **Periode anggaran mengikuti tanggal gajian** (bawaan tanggal 25) dan berganti otomatis.
 
-## Fitur fase 1 (sudah jadi)
+## Fitur
 
-| Layar | Isi |
+| Area | Isi |
 |---|---|
-| Beranda | Total saldo (bisa disembunyikan), pemasukan/pengeluaran periode berjalan, saldo per akun (e-wallet digabung), anggaran periode gajian + batas aman per hari, transaksi terbaru |
-| Tambah transaksi | Pengeluaran / pemasukan / transfer, keypad nominal, kategori, akun, hari ini/kemarin/2 hari lalu, catatan |
-| Riwayat | Geser antar periode gajian, cari (catatan, kategori, akun, nominal), filter cepat, dikelompokkan per hari, tekan lama untuk hapus |
-| Laporan | Arus kas bersih, % menabung, pengeluaran per kategori |
-| Lainnya | Tanggal gajian, aturan akhir pekan, nama panggilan |
+| **Beranda** | Total saldo (bisa disembunyikan), arus kas periode gajian, saldo per akun (e-wallet jarang dipakai digabung), anggaran + batas aman per hari, tagihan terdekat, transaksi terbaru |
+| **Transaksi** | Tambah & ubah (pengeluaran/pemasukan/transfer), keypad nominal, tanggal & jam bebas, catatan, foto struk terlampir, hapus |
+| **Riwayat** | Geser antar periode gajian, cari (catatan/kategori/akun/nominal), filter cepat, per hari |
+| **Laporan** | Arus kas & % menabung, donat per kategori, batang 6 periode, perubahan vs periode lalu (hari yang sama), proyeksi akhir periode |
+| **Anggaran** | Total & per kategori per periode gajian, status Aman/Waspada/Hampir habis/Terlewati |
+| **Tagihan & target** | Tagihan bulanan + "Tandai lunas" (otomatis mencatat pengeluaran), pengingat notifikasi H-3 & hari-H; target tabungan dengan setoran/bulan |
+| **Impor** | Struk (OCR di HP), tangkapan layar DANA/OVO, mutasi rekening (tempel teks / CSV / TXT) dengan deteksi duplikat & transfer ke e-wallet sendiri |
+| **Akun & kategori** | Tambah/ubah/arsipkan, cocokkan saldo, gabungkan di Beranda, ikon & warna kategori |
+| **Keamanan & data** | Kunci Face ID (+ tutup layar di app switcher), ekspor CSV, cadangan & pulihkan (JSON) |
 
-Ketuk baris akun di Beranda untuk **mencocokkan saldo** dengan saldo asli (mis. dari Livin'). Ketuk kartu anggaran untuk mengatur batas per periode.
+## Batasan yang perlu diketahui
 
-**Fase berikutnya:** Kelola akun & kategori, impor mutasi Mandiri (PDF), pindai struk (OCR), tagihan & target tabungan, Face ID, cadangan iCloud, grafik.
+- **Belum diuji di iPhone sungguhan.** Semua logika teruji (88 test), bundle & prebuild iOS berhasil, tetapi build native belum dijalankan.
+- **Kompatibilitas native:** plugin Expo WatermelonDB resminya diuji sampai SDK 50, dan `@react-native-ml-kit/text-recognition` memakai NativeModules gaya lama. Keduanya perlu dibuktikan saat build pertama.
+- **Mutasi Mandiri:** parser dibuat toleran untuk format umum bank Indonesia, tetapi **belum diverifikasi dengan file mutasi Mandiri asli**. PDF belum dibaca langsung; salin teksnya dari PDF lalu tempel.
+- **Cadangan JSON tidak terenkripsi.** Simpan di tempat pribadi. Foto struk tidak ikut dalam file cadangan (tercadang lewat cadangan iCloud iPhone).
+- iOS tidak mengizinkan aplikasi membaca notifikasi/SMS aplikasi lain, jadi pencatatan otomatis penuh dari DANA/OVO/Mandiri tidak mungkin.
 
 ## Menjalankan
 
@@ -53,7 +61,7 @@ Sebelum build pertama, ganti `ios.bundleIdentifier` di `app.json` (saat ini `com
 ## Perintah
 
 ```bash
-npm test            # 46 test: periode gajian, saldo, anggaran, keypad, riwayat, + integrasi database
+npm test            # 88 test: logika bisnis, parser struk & mutasi, cadangan, + integrasi database & migrasi
 npm run typecheck   # TypeScript strict
 npm run lint        # ESLint (aturan React Hooks & React Compiler)
 ```
@@ -64,9 +72,10 @@ npm run lint        # ESLint (aturan React Hooks & React Compiler)
 src/
   app/                 Layar (Expo Router). (tabs)/ = tab bar native iOS, add.tsx = modal
   domain/types.ts      Tipe domain murni, tanpa ketergantungan database
-  features/            Logika bisnis murni + teruji (period, budgetMath, balance, grouping, amountInput)
+  features/            Logika bisnis murni + teruji (periode, anggaran, saldo, tagihan, target, impor, laporan, cadangan)
   data/                Repository: SATU-SATUNYA tempat yang memakai WatermelonDB
-  db/                  Skema, migrasi, model WatermelonDB
+  db/                  Skema (v2), migrasi, model WatermelonDB
+  services/            Integrasi perangkat: OCR, foto struk, notifikasi, Face ID, berbagi file
   hooks/               useObservable (data reaktif), useToday (ganti hari otomatis)
   ui/                  Design token & komponen dasar
 ```
@@ -82,6 +91,6 @@ Keputusan penting:
 
 1. Ubah `src/db/schema.ts` **dan naikkan `version`**.
 2. Tambahkan langkah migrasi di `src/db/migrations.ts`.
-3. Tambahkan test di `src/data/repositories.test.ts`.
+3. Jalankan `npm test`: `src/db/migrations.test.ts` gagal bila skema dan migrasi tidak sinkron.
 
 Tanpa migrasi, data pengguna yang sudah ada bisa hilang saat aplikasi diperbarui.

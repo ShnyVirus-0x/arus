@@ -1,34 +1,41 @@
-import { useMemo } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { observeAllTransactions } from '@/data/repositories';
 import { updateSettings, useSettings } from '@/data/settings';
+import type { Transaction } from '@/domain/types';
 import { getPayPeriod } from '@/features/budget/period';
+import { useLookup } from '@/features/transactions/useLookup';
+import { useObservable } from '@/hooks/useObservable';
 import { useToday } from '@/hooks/useToday';
 import { promptRupiah, promptText } from '@/lib/prompt';
-import { Card, IconCircle } from '@/ui/components';
-import { Icon } from '@/ui/Icon';
+import { applyBackup, exportBackup, exportCsv, pickBackup } from '@/services/backupFiles';
+import { canUseBiometrics } from '@/services/LockGate';
+import { requestNotificationPermission } from '@/services/notifications';
+import { Card } from '@/ui/components';
+import { GroupTitle, ListRow } from '@/ui/form';
 import { colors, spacing, type } from '@/ui/theme';
+
+const EMPTY: Transaction[] = [];
 
 export default function MoreScreen() {
   const insets = useSafeAreaInsets();
   const settings = useSettings();
   const today = useToday();
-  const period = useMemo(
-    () => getPayPeriod(today, settings.payday, settings.weekendRule),
-    [today, settings.payday, settings.weekendRule],
-  );
+  const { lookup } = useLookup();
+  const allTx = useObservable(observeAllTransactions, [], EMPTY);
+  const [busy, setBusy] = useState(false);
+  const period = useMemo(() => getPayPeriod(today, settings.payday, settings.weekendRule), [today, settings.payday, settings.weekendRule]);
 
-  const save = (patch: Parameters<typeof updateSettings>[0]) =>
-    updateSettings(patch).catch((e) => Alert.alert('Gagal menyimpan', e instanceof Error ? e.message : String(e)));
+  const fail = (e: unknown) => Alert.alert('Gagal', e instanceof Error ? e.message : String(e));
+  const save = (patch: Parameters<typeof updateSettings>[0]) => updateSettings(patch).catch(fail);
 
   const onPayday = async () => {
     const value = await promptRupiah('Tanggal gajian', 'Masukkan tanggal 1–31. Untuk bulan yang lebih pendek dipakai hari terakhir bulan itu.', String(settings.payday));
     if (value === null) return;
-    if (value < 1 || value > 31) {
-      Alert.alert('Tanggal tidak valid', 'Masukkan angka 1 sampai 31.');
-      return;
-    }
+    if (value < 1 || value > 31) return Alert.alert('Tanggal tidak valid', 'Masukkan angka 1 sampai 31.');
     save({ payday: value });
   };
 
@@ -37,45 +44,114 @@ export default function MoreScreen() {
     if (value !== null) save({ displayName: value.slice(0, 40) });
   };
 
+  const onLock = async (on: boolean) => {
+    if (on && !(await canUseBiometrics())) {
+      return Alert.alert('Face ID belum siap', 'Aktifkan Face ID atau kode sandi di Pengaturan iPhone terlebih dahulu.');
+    }
+    save({ lockEnabled: on });
+  };
+
+  const onReminders = async (on: boolean) => {
+    if (on && !(await requestNotificationPermission())) {
+      return Alert.alert('Notifikasi ditolak', 'Izinkan notifikasi untuk Arus di Pengaturan iPhone.');
+    }
+    save({ billReminders: on });
+  };
+
+  const guarded = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onRestore = () =>
+    guarded(async () => {
+      const backup = await pickBackup();
+      if (!backup) return;
+      await new Promise<void>((resolve) =>
+        Alert.alert(
+          'Pulihkan cadangan?',
+          `Cadangan ${backup.exportedAt.slice(0, 10)} berisi ${backup.transactions.length} transaksi. SEMUA data saat ini akan diganti.`,
+          [
+            { text: 'Batal', style: 'cancel', onPress: () => resolve() },
+            {
+              text: 'Ganti data',
+              style: 'destructive',
+              onPress: () =>
+                applyBackup(backup)
+                  .then(() => Alert.alert('Berhasil', 'Data dipulihkan.'))
+                  .catch(fail)
+                  .finally(resolve),
+            },
+          ],
+        ),
+      );
+    });
+
   return (
     <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingTop: insets.top + 12 }]}>
       <Text style={[type.largeTitle, { color: colors.text }]} accessibilityRole="header">
         Lainnya
       </Text>
 
-      <Group title="Periode anggaran">
-        <Row icon="calendar" color={colors.income} label="Tanggal gajian" sub={`Periode sekarang ${period.label}`} value={`Tgl ${settings.payday}`} onPress={onPayday} />
-        <View style={[styles.row, styles.divider]}>
-          <IconCircle icon="calendar.badge.clock" color={colors.primary} size={32} />
-          <View style={styles.rowBody}>
-            <Text style={[type.body, { color: colors.text, fontWeight: '500' }]}>Maju jika akhir pekan</Text>
-            <Text style={[type.caption, { color: colors.textMuted }]}>Gajian di Sabtu/Minggu dihitung dari Jumat sebelumnya</Text>
-          </View>
-          <Switch
-            value={settings.weekendRule === 'previous-workday'}
-            onValueChange={(on) => save({ weekendRule: on ? 'previous-workday' : 'none' })}
-            trackColor={{ true: colors.income }}
-            accessibilityLabel="Maju jika akhir pekan"
-          />
-        </View>
+      <Group title="Fitur">
+        <ListRow icon="target" color={colors.primary} title="Anggaran" subtitle="Batas total & per kategori" onPress={() => router.push('/budgets')} />
+        <ListRow divider icon="calendar" color={colors.warning} title="Tagihan & target" subtitle="Tagihan berulang, target tabungan" onPress={() => router.push('/plans')} />
+        <ListRow divider icon="doc.text.viewfinder" color="#7E22CE" title="Impor" subtitle="Struk, mutasi Mandiri, DANA/OVO" onPress={() => router.push('/import')} />
+        <ListRow divider icon="building.columns.fill" color="#075985" title="Kelola akun" subtitle="Rekening, e-wallet, tunai, cocokkan saldo" onPress={() => router.push('/accounts')} />
+        <ListRow divider icon="tag.fill" color={colors.income} title="Kategori" subtitle="Tambah, ubah, arsipkan" onPress={() => router.push('/categories')} />
       </Group>
+
+      <Group title="Periode anggaran">
+        <ListRow icon="calendar" color={colors.income} title="Tanggal gajian" subtitle={`Periode sekarang ${period.label}`} value={`Tgl ${settings.payday}`} onPress={onPayday} />
+        <ListRow
+          divider
+          icon="calendar.badge.clock"
+          color={colors.primary}
+          title="Maju jika akhir pekan"
+          subtitle="Gajian di Sabtu/Minggu dihitung dari Jumat sebelumnya"
+          right={<Switch value={settings.weekendRule === 'previous-workday'} onValueChange={(on) => save({ weekendRule: on ? 'previous-workday' : 'none' })} trackColor={{ true: colors.income }} accessibilityLabel="Maju jika akhir pekan" />}
+        />
+      </Group>
+
+      <Group title="Keamanan & notifikasi">
+        <ListRow
+          icon="faceid"
+          color={colors.primary}
+          title="Kunci dengan Face ID"
+          subtitle="Juga menyembunyikan layar di app switcher"
+          right={<Switch value={settings.lockEnabled} onValueChange={onLock} trackColor={{ true: colors.income }} accessibilityLabel="Kunci dengan Face ID" />}
+        />
+        <ListRow
+          divider
+          icon="bell.fill"
+          color={colors.warning}
+          title="Pengingat tagihan"
+          subtitle="H-3 dan hari jatuh tempo, jam 09.00"
+          right={<Switch value={settings.billReminders} onValueChange={onReminders} trackColor={{ true: colors.income }} accessibilityLabel="Pengingat tagihan" />}
+        />
+      </Group>
+
+      <Group title="Data & cadangan">
+        <ListRow icon="square.and.arrow.up" color={colors.income} title="Ekspor CSV" subtitle={`${allTx.length} transaksi · untuk Excel/Numbers`} onPress={() => guarded(() => exportCsv(allTx, lookup))} />
+        <ListRow divider icon="arrow.clockwise" color="#075985" title="Buat cadangan" subtitle="File JSON, simpan ke iCloud Drive / Files" onPress={() => guarded(() => exportBackup(settings))} />
+        <ListRow divider icon="square.and.arrow.down" color={colors.danger} title="Pulihkan dari cadangan" subtitle="Mengganti seluruh data" onPress={onRestore} />
+      </Group>
+      <Text style={[type.caption, { color: colors.textMuted }]}>
+        File cadangan TIDAK terenkripsi dan berisi seluruh data keuangan Anda; simpan di tempat pribadi. Foto struk tidak ikut dalam file ini (tercadang lewat cadangan iCloud iPhone).
+      </Text>
 
       <Group title="Profil">
-        <Row icon="person.crop.circle" color={colors.textMuted} label="Nama panggilan" sub="Ditampilkan di Beranda" value={settings.displayName || 'Belum diisi'} onPress={onName} />
+        <ListRow icon="person.crop.circle" color={colors.textMuted} title="Nama panggilan" subtitle="Ditampilkan di Beranda" value={settings.displayName || 'Belum diisi'} onPress={onName} />
       </Group>
 
-      <Group title="Segera hadir">
-        {['Kelola akun & kategori', 'Impor mutasi Mandiri & struk', 'Tagihan & target tabungan', 'Kunci Face ID & cadangan iCloud'].map((label, i) => (
-          <View key={label} style={[styles.row, i > 0 && styles.divider]}>
-            <IconCircle icon="clock" color={colors.textMuted} size={32} />
-            <Text style={[type.body, { color: colors.textMuted, flex: 1 }]}>{label}</Text>
-          </View>
-        ))}
-      </Group>
-
-      <Text style={[type.caption, { color: colors.textMuted, textAlign: 'center' }]}>
-        Arus 1.0 · Semua data tersimpan di iPhone ini.
-      </Text>
+      <Text style={[type.caption, { color: colors.textMuted, textAlign: 'center' }]}>Arus 1.0 · Semua data tersimpan di iPhone ini.</Text>
     </ScrollView>
   );
 }
@@ -83,33 +159,13 @@ export default function MoreScreen() {
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <View style={{ gap: spacing.sm }}>
-      <Text style={styles.groupTitle} accessibilityRole="header">
-        {title}
-      </Text>
+      <GroupTitle>{title}</GroupTitle>
       <Card>{children}</Card>
     </View>
-  );
-}
-
-function Row({ icon, color, label, sub, value, onPress }: { icon: string; color: string; label: string; sub: string; value: string; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label}, ${value}`} style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceMuted }]}>
-      <IconCircle icon={icon} color={color} size={32} />
-      <View style={styles.rowBody}>
-        <Text style={[type.body, { color: colors.text, fontWeight: '500' }]}>{label}</Text>
-        <Text style={[type.caption, { color: colors.textMuted }]}>{sub}</Text>
-      </View>
-      <Text style={[type.caption, { color: colors.textMuted }]}>{value}</Text>
-      <Icon name="chevron.right" size={14} color={colors.textMuted} />
-    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: spacing.xl, paddingBottom: 48, gap: spacing.xl },
-  groupTitle: { fontSize: 13, fontWeight: '600', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.4, paddingHorizontal: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 8, paddingHorizontal: 16 },
-  rowBody: { flex: 1, gap: 2 },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
 });

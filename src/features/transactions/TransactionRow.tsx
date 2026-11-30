@@ -5,6 +5,7 @@ import type { Transaction } from '@/domain/types';
 import { formatTime } from '@/lib/date';
 import { formatRupiah } from '@/lib/money';
 import { IconCircle } from '@/ui/components';
+import { Icon } from '@/ui/Icon';
 import { colors, type } from '@/ui/theme';
 
 import type { TransactionLookup } from './grouping';
@@ -15,6 +16,7 @@ interface Props {
   showDivider: boolean;
   /** Tampilkan tanggal (Beranda) atau jam saja (Riwayat, sudah dikelompokkan per hari). */
   meta: 'time' | 'date';
+  onPress?: (tx: Transaction) => void;
   onLongPress?: (tx: Transaction) => void;
 }
 
@@ -25,7 +27,7 @@ const SOURCE_LABEL: Record<Transaction['source'], string | null> = {
   ewallet: 'Impor',
 };
 
-function TransactionRowBase({ tx, lookup, showDivider, meta, onLongPress }: Props) {
+function TransactionRowBase({ tx, lookup, showDivider, meta, onPress, onLongPress }: Props) {
   const category = tx.categoryId ? lookup.categories.get(tx.categoryId) : undefined;
   const account = lookup.accounts.get(tx.accountId);
   const toAccount = tx.toAccountId ? lookup.accounts.get(tx.toAccountId) : undefined;
@@ -44,10 +46,11 @@ function TransactionRowBase({ tx, lookup, showDivider, meta, onLongPress }: Prop
 
   return (
     <Pressable
+      onPress={onPress ? () => onPress(tx) : undefined}
       onLongPress={onLongPress ? () => onLongPress(tx) : undefined}
       accessibilityRole="button"
       accessibilityLabel={`${title}, ${amountText}, ${subtitle}`}
-      accessibilityHint={onLongPress ? 'Tekan lama untuk pilihan' : undefined}
+      accessibilityHint={onPress ? 'Ketuk untuk mengubah' : undefined}
       style={({ pressed }) => [styles.row, showDivider && styles.divider, pressed && { backgroundColor: colors.surfaceMuted }]}>
       <IconCircle
         icon={isTransfer ? 'arrow.left.arrow.right' : (category?.icon ?? 'questionmark.circle')}
@@ -61,6 +64,7 @@ function TransactionRowBase({ tx, lookup, showDivider, meta, onLongPress }: Prop
           <Text style={[type.caption, { color: colors.textMuted, flexShrink: 1 }]} numberOfLines={1}>
             {subtitle}
           </Text>
+          {tx.receiptFile ? <Icon name="doc.text" size={12} color={colors.textMuted} /> : null}
           {source ? (
             <View style={styles.badge}>
               <Text style={styles.badgeText}>{source}</Text>

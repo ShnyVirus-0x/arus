@@ -1,0 +1,489 @@
+import DateTimePicker from '@react-native-community/datetimepicker';
+import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
+import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+
+import { attachReceipt, createTransaction, importTransactions, observeAllTransactions, type NewTransactionInput } from '@/data/repositories';
+import type { Account, Category, Transaction } from '@/domain/types';
+import { detectOwnTransferTarget, suggestCategoryId } from '@/features/import/categorize';
+import { findMatch, type MatchKind } from '@/features/import/matching';
+import { parseMutationText, type MutationRow } from '@/features/import/parseMutation';
+import { parseReceipt, type ParsedReceipt, type PaymentHint } from '@/features/import/parseReceipt';
+import type { TransactionLookup } from '@/features/transactions/grouping';
+import { useLookup } from '@/features/transactions/useLookup';
+import { useObservable } from '@/hooks/useObservable';
+import { formatShortDate } from '@/lib/date';
+import { formatRupiah } from '@/lib/money';
+import { recognizeLines } from '@/services/ocr';
+import { prepareImage, saveReceiptImage } from '@/services/receipts';
+import { Card } from '@/ui/components';
+import { Field, MoneyField, OptionPills, PrimaryButton, ScreenHeader } from '@/ui/form';
+import { Icon } from '@/ui/Icon';
+import { colors, radius, spacing, tint, type } from '@/ui/theme';
+
+type Mode = 'receipt' | 'mutation' | 'ewallet';
+const EMPTY: Transaction[] = [];
+
+export default function ImportScreen() {
+  const [mode, setMode] = useState<Mode>('receipt');
+  return (
+    <View style={styles.root}>
+      <ScreenHeader title="Impor transaksi" />
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.modes}>
+          {(
+            [
+              { id: 'receipt', title: 'Struk', sub: 'Foto belanja', icon: 'doc.text.viewfinder', color: '#166534' },
+              { id: 'mutation', title: 'Mutasi', sub: 'Mandiri', icon: 'building.columns.fill', color: '#075985' },
+              { id: 'ewallet', title: 'E-wallet', sub: 'DANA / OVO', icon: 'photo', color: '#7E22CE' },
+            ] as const
+          ).map((m) => (
+            <Pressable
+              key={m.id}
+              onPress={() => setMode(m.id)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: mode === m.id }}
+              style={[styles.modeCard, { borderColor: mode === m.id ? colors.primary : 'transparent' }]}>
+              <View style={[styles.modeIcon, { backgroundColor: tint(m.color) }]}>
+                <Icon name={m.icon} size={18} color={m.color} />
+              </View>
+              <Text style={[type.bodyStrong, { color: colors.text }]}>{m.title}</Text>
+              <Text style={[type.small, { color: colors.textMuted }]}>{m.sub}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {mode === 'mutation' ? <MutationImport /> : <ImageImport key={mode} source={mode === 'ewallet' ? 'ewallet' : 'receipt'} />}
+      </ScrollView>
+    </View>
+  );
+}
+
+// =====================================================================
+// Struk & tangkapan layar e-wallet
+// =====================================================================
+
+function accountForPayment(hint: PaymentHint, accounts: Account[], source: 'receipt' | 'ewallet'): string | null {
+  const byName = (n: string) => accounts.find((a) => a.name.toUpperCase() === n)?.id;
+  const firstOf = (k: Account['kind']) => accounts.find((a) => a.kind === k)?.id;
+  switch (hint) {
+    case 'dana':
+      return byName('DANA') ?? firstOf('ewallet') ?? null;
+    case 'ovo':
+      return byName('OVO') ?? firstOf('ewallet') ?? null;
+    case 'gopay':
+    case 'shopeepay':
+      return firstOf('ewallet') ?? null;
+    case 'cash':
+      return firstOf('cash') ?? null;
+    case 'qris':
+    case 'debit':
+    case 'credit':
+      return firstOf('bank') ?? null;
+    default:
+      return source === 'ewallet' ? (firstOf('ewallet') ?? null) : (firstOf('cash') ?? accounts[0]?.id ?? null);
+  }
+}
+
+function ImageImport({ source }: { source: 'receipt' | 'ewallet' }) {
+  const { accounts, categories } = useLookup();
+  const allTx = useObservable(observeAllTransactions, [], EMPTY);
+  const expenseCats = categories.filter((c) => c.type === 'expense');
+
+  const [busy, setBusy] = useState(false);
+  const [imageUri, setImageUri] = useState<string | null>(null);
+  const [parsed, setParsed] = useState<ParsedReceipt | null>(null);
+  const [title, setTitle] = useState('');
+  const [amount, setAmount] = useState(0);
+  const [date, setDate] = useState(() => new Date());
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [merge, setMerge] = useState(true);
+  const [maxDate] = useState(() => new Date(Date.now() + 86_400_000));
+
+  const match = useMemo(
+    () => (amount > 0 ? findMatch({ externalRef: null, amount, type: 'expense', occurredAt: date.getTime() }, allTx.filter((t) => !t.receiptFile)) : null),
+    [amount, date, allTx],
+  );
+
+  const pick = async (from: 'camera' | 'library') => {
+    let res: ImagePicker.ImagePickerResult;
+    if (from === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Akses kamera ditolak', 'Izinkan kamera di Pengaturan untuk memotret struk.', [
+          { text: 'Batal', style: 'cancel' },
+          { text: 'Buka Pengaturan', onPress: () => Linking.openSettings() },
+        ]);
+        return;
+      }
+      res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+    } else {
+      res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 }); // PHPicker: tanpa izin galeri penuh
+    }
+    if (res.canceled || !res.assets[0]) return;
+
+    setBusy(true);
+    try {
+      const uri = await prepareImage(res.assets[0].uri, res.assets[0].width);
+      const lines = await recognizeLines(uri);
+      if (lines.length === 0) throw new Error('Tidak ada teks terbaca.');
+      const r = parseReceipt(lines);
+      setImageUri(uri);
+      setParsed(r);
+      setTitle(r.merchant ?? '');
+      setAmount(r.total ?? 0);
+      setDate(r.date ?? new Date());
+      setAccountId(accountForPayment(r.payment, accounts, source));
+      setCategoryId(suggestCategoryId(`${r.merchant ?? ''}\n${r.rawText}`, 'expense', categories));
+      setMerge(true);
+    } catch (e) {
+      Alert.alert('Gagal membaca', `${e instanceof Error ? e.message : String(e)} Pastikan foto jelas, cahaya cukup, dan struk diratakan.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const effAccount = accountId ?? accounts[0]?.id ?? null;
+  const effCategory = categoryId ?? expenseCats[0]?.id ?? null;
+  const willMerge = merge && match?.kind === 'likely' && match.existing;
+
+  const onSave = async () => {
+    if (!imageUri) return;
+    setBusy(true);
+    try {
+      const receiptFile = await saveReceiptImage(imageUri);
+      const items = parsed?.items.slice(0, 8).map((i) => i.name).join(', ') ?? '';
+      if (willMerge && match.existing) {
+        await attachReceipt(match.existing.id, receiptFile, title);
+      } else {
+        const input: NewTransactionInput = {
+          type: 'expense',
+          amount,
+          accountId: effAccount ?? '',
+          categoryId: effCategory,
+          note: [title, items && source === 'receipt' ? `(${items})` : ''].filter(Boolean).join(' ').slice(0, 500),
+          occurredAt: date.getTime(),
+          source,
+          receiptFile,
+        };
+        await createTransaction(input);
+      }
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.back();
+    } catch (e) {
+      Alert.alert('Gagal menyimpan', e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
+  if (busy && !parsed) {
+    return (
+      <View style={styles.busy}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={[type.body, { color: colors.textMuted }]}>Membaca teks di iPhone…</Text>
+      </View>
+    );
+  }
+
+  if (!parsed || !imageUri) {
+    return (
+      <View style={{ gap: spacing.lg }}>
+        <Info
+          icon="lock.fill"
+          text={
+            source === 'receipt'
+              ? 'Foto struk dari atas sampai baris TOTAL. Teks dibaca langsung di iPhone, tidak ada yang dikirim ke internet.'
+              : 'iOS tidak mengizinkan aplikasi membaca notifikasi DANA/OVO. Ambil tangkapan layar bukti transaksi, lalu pilih di sini.'
+          }
+        />
+        {source === 'receipt' ? <PrimaryButton label="Ambil foto struk" onPress={() => pick('camera')} /> : null}
+        <PrimaryButton label={source === 'receipt' ? 'Pilih dari galeri' : 'Pilih tangkapan layar'} tone={source === 'receipt' ? 'secondary' : 'primary'} onPress={() => pick('library')} />
+        <Text style={[type.caption, { color: colors.textMuted }]}>
+          Tips: letakkan struk di permukaan rata & gelap, hindari bayangan HP, dan segera foto struk thermal sebelum pudar.
+        </Text>
+      </View>
+    );
+  }
+
+  const conf = { high: ['Keyakinan tinggi', '#166534', '#DCFCE7'], medium: ['Periksa nominal', '#92400E', colors.warningSoft], low: ['Keyakinan rendah · cek semua', colors.danger, colors.dangerSoft] }[parsed.confidence];
+
+  return (
+    <View style={{ gap: spacing.lg }}>
+      <Card style={styles.preview}>
+        <Image source={{ uri: imageUri }} style={styles.thumb} contentFit="cover" accessibilityLabel="Foto yang dibaca" />
+        <View style={{ flex: 1, gap: 8 }}>
+          <Text style={[styles.badge, { color: conf[1], backgroundColor: conf[2] }]}>{conf[0]}</Text>
+          {parsed.items.length > 0 ? (
+            parsed.items.slice(0, 5).map((it, i) => (
+              <View key={i} style={styles.between}>
+                <Text style={[type.small, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                  {it.name}
+                </Text>
+                <Text style={[type.small, { color: colors.textMuted }]}>{it.amount.toLocaleString('id-ID')}</Text>
+              </View>
+            ))
+          ) : (
+            <Text style={[type.small, { color: colors.textMuted }]}>Rincian barang tidak terbaca.</Text>
+          )}
+          {parsed.items.length > 5 ? <Text style={[type.small, { color: colors.textMuted }]}>+{parsed.items.length - 5} barang lain</Text> : null}
+        </View>
+      </Card>
+
+      {match?.kind === 'likely' && match.existing ? (
+        <View style={styles.mergeBox}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[type.bodyStrong, { color: '#78350F' }]}>Mirip transaksi yang sudah ada</Text>
+            <Text style={[type.caption, { color: '#78350F' }]}>
+              {formatShortDate(new Date(match.existing.occurredAt))} · {formatRupiah(match.existing.amount)}
+              {match.existing.note ? ` · ${match.existing.note}` : ''}. Gabungkan = foto ditempel ke transaksi itu, tanpa transaksi baru.
+            </Text>
+          </View>
+          <Switch value={merge} onValueChange={setMerge} trackColor={{ true: colors.warning }} accessibilityLabel="Gabungkan ke transaksi yang ada" />
+        </View>
+      ) : null}
+
+      {!willMerge ? (
+        <>
+          <Field label={source === 'receipt' ? 'Toko / catatan' : 'Untuk / catatan'} value={title} onChangeText={setTitle} maxLength={120} />
+          <MoneyField label="Total" value={amount} onChange={setAmount} />
+          <View style={styles.dateRow}>
+            <Text style={[type.body, { color: colors.text, flex: 1 }]}>Waktu</Text>
+            <DateTimePicker value={date} mode="datetime" display="compact" locale="id-ID" maximumDate={maxDate} onValueChange={(_, d) => setDate(d)} />
+          </View>
+          <OptionPills label="Dibayar dari" options={accounts.map((a) => ({ value: a.id, label: a.name, color: a.color }))} value={effAccount} onChange={setAccountId} />
+          <OptionPills label="Kategori (saran otomatis)" options={expenseCats.map((c) => ({ value: c.id, label: c.name }))} value={effCategory} onChange={setCategoryId} />
+        </>
+      ) : null}
+
+      <PrimaryButton label={busy ? 'Menyimpan…' : willMerge ? 'Gabungkan ke transaksi' : 'Simpan transaksi'} onPress={onSave} disabled={busy || (!willMerge && amount <= 0)} />
+      <PrimaryButton label="Ulangi" tone="secondary" onPress={() => setParsed(null)} disabled={busy} />
+    </View>
+  );
+}
+
+// =====================================================================
+// Mutasi rekening
+// =====================================================================
+
+interface PlannedRow {
+  row: MutationRow;
+  input: NewTransactionInput;
+  match: MatchKind;
+  label: string;
+}
+
+/** Rencana impor: arah, transfer ke e-wallet sendiri, kategori, dan status duplikat per baris. */
+function planMutationRows(
+  rows: MutationRow[] | null,
+  effAccount: string | null,
+  flipped: Record<string, boolean>,
+  accounts: Account[],
+  categories: Category[],
+  allTx: Transaction[],
+  lookup: TransactionLookup,
+): PlannedRow[] {
+  if (!rows || !effAccount) return [];
+  const used = new Set<string>();
+  return rows.map((row) => {
+    const direction = flipped[row.ref] ? (row.direction === 'in' ? 'out' : 'in') : row.direction;
+    const transferTo = direction === 'out' ? detectOwnTransferTarget(row.description, accounts, effAccount) : null;
+    const txType = transferTo ? 'transfer' : direction === 'in' ? 'income' : 'expense';
+    const input: NewTransactionInput = {
+      type: txType,
+      amount: row.amount,
+      accountId: effAccount,
+      toAccountId: transferTo,
+      categoryId: txType === 'transfer' ? null : suggestCategoryId(row.description, txType === 'income' ? 'income' : 'expense', categories),
+      note: row.description.slice(0, 200),
+      occurredAt: row.date.getTime(),
+      source: 'mutation',
+      externalRef: row.ref,
+    };
+    const m = findMatch({ externalRef: row.ref, amount: row.amount, type: txType, occurredAt: input.occurredAt }, allTx, used);
+    if (m.existing) used.add(m.existing.id);
+    const label = txType === 'transfer' ? `Transfer ke ${lookup.accounts.get(transferTo!)?.name}` : (lookup.categories.get(input.categoryId ?? '')?.name ?? 'Tanpa kategori');
+    return { row, input, match: m.kind, label };
+  });
+}
+
+function MutationImport() {
+  const { accounts, categories, lookup } = useLookup();
+  const allTx = useObservable(observeAllTransactions, [], EMPTY);
+  const banks = accounts.filter((a) => a.kind === 'bank');
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [rows, setRows] = useState<MutationRow[] | null>(null);
+  const [off, setOff] = useState<Record<string, boolean>>({}); // ref → dicentang manual (true=ya, false=tidak)
+  const [flipped, setFlipped] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const effAccount = accountId ?? banks.find((b) => b.name.toUpperCase() === 'MANDIRI')?.id ?? banks[0]?.id ?? accounts[0]?.id ?? null;
+
+  // Tanpa useMemo manual: React Compiler (aktif di app.json) memoize otomatis.
+  const planned = planMutationRows(rows, effAccount, flipped, accounts, categories, allTx, lookup);
+
+  const isChecked = (p: PlannedRow) => p.match !== 'exact' && (off[p.row.ref] ?? p.match === 'none');
+  const selected = planned.filter(isChecked);
+
+  const read = (source: string) => {
+    const parsed = parseMutationText(source);
+    if (parsed.length === 0) {
+      Alert.alert('Tidak ada transaksi terbaca', 'Pastikan setiap baris diawali tanggal (mis. 01/12/2026) dan memuat nominal seperti 500.000,00.');
+      return;
+    }
+    setOff({});
+    setFlipped({});
+    setRows(parsed);
+  };
+
+  const pickFile = async () => {
+    const res = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/plain', 'public.comma-separated-values-text', 'public.plain-text'], copyToCacheDirectory: true });
+    if (res.canceled || !res.assets[0]) return;
+    const content = await new File(res.assets[0].uri).text();
+    setText(content.slice(0, 200_000));
+    read(content);
+  };
+
+  const onImport = async () => {
+    setBusy(true);
+    try {
+      const n = await importTransactions(selected.map((p) => p.input));
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert('Impor selesai', `${n} transaksi ditambahkan.`, [{ text: 'OK', onPress: () => router.back() }]);
+    } catch (e) {
+      Alert.alert('Gagal mengimpor', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!rows) {
+    return (
+      <View style={{ gap: spacing.lg }}>
+        <Info
+          icon="doc.text"
+          text="Buka mutasi atau e-Statement dari Livin' by Mandiri, pilih semua teksnya lalu salin, dan tempel di bawah. Bisa juga memilih file CSV/TXT. File PDF belum bisa dibaca langsung."
+        />
+        <OptionPills label="Rekening" options={banks.map((a) => ({ value: a.id, label: a.name, color: a.color }))} value={effAccount} onChange={setAccountId} />
+        <View style={{ gap: 6 }}>
+          <Text style={styles.label}>Teks mutasi</Text>
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            multiline
+            placeholder={'01/12/2026 TRSF E-BANKING DB ... 500.000,00 DB 9.700.000,00'}
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Teks mutasi"
+            style={styles.textArea}
+            autoCorrect={false}
+            autoCapitalize="none"
+          />
+        </View>
+        <PrimaryButton label="Baca mutasi" onPress={() => read(text)} disabled={!text.trim() || !effAccount} />
+        <PrimaryButton label="Pilih file CSV / TXT" tone="secondary" onPress={pickFile} />
+      </View>
+    );
+  }
+
+  const exact = planned.filter((p) => p.match === 'exact').length;
+  return (
+    <View style={{ gap: spacing.lg }}>
+      <Card style={styles.summary}>
+        <Stat label="terbaca" value={planned.length} />
+        <Stat label="dipilih" value={selected.length} color={colors.primaryPressed} />
+        <Stat label="sudah ada" value={exact} color={colors.textMuted} />
+      </Card>
+      <Text style={[type.caption, { color: colors.textMuted }]}>
+        Yang sudah pernah diimpor dilewati otomatis. “Mungkin sudah dicatat” tidak dicentang; centang bila memang transaksi berbeda. Format Mandiri belum diuji dengan file asli, jadi periksa arah & nominal.
+      </Text>
+      <Card>
+        {planned.map((p, i) => {
+          const on = isChecked(p);
+          const out = p.input.type !== 'income';
+          return (
+            <View key={p.row.ref} style={[styles.mutRow, i > 0 && styles.divider, p.match === 'exact' && { opacity: 0.5 }]}>
+              <Pressable
+                onPress={() => p.match !== 'exact' && setOff((o) => ({ ...o, [p.row.ref]: !on }))}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on, disabled: p.match === 'exact' }}
+                accessibilityLabel={`${p.label}, ${formatRupiah(p.row.amount)}`}
+                style={styles.mutMain}>
+                <View style={[styles.box, on ? styles.boxOn : styles.boxOff]}>{on ? <Icon name="checkmark" size={13} color={colors.textOnDark} /> : null}</View>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={[type.caption, { color: colors.text, fontWeight: '600' }]} numberOfLines={1}>
+                    {p.label}
+                  </Text>
+                  <Text style={[type.small, { color: colors.textMuted }]} numberOfLines={1}>
+                    {formatShortDate(p.row.date)} · {p.row.description}
+                  </Text>
+                  {p.match !== 'none' ? (
+                    <Text style={[type.small, { color: colors.warning, fontWeight: '600' }]}>{p.match === 'exact' ? 'Sudah diimpor' : 'Mungkin sudah dicatat'}</Text>
+                  ) : null}
+                </View>
+                <Text style={[type.caption, { color: p.input.type === 'transfer' ? colors.text : out ? colors.expense : colors.income, fontWeight: '600' }]}>
+                  {p.input.type === 'transfer' ? '' : out ? '−' : '+'}
+                  {p.row.amount.toLocaleString('id-ID')}
+                </Text>
+              </Pressable>
+              {p.row.uncertain && p.match !== 'exact' ? (
+                <Pressable onPress={() => setFlipped((f) => ({ ...f, [p.row.ref]: !f[p.row.ref] }))} accessibilityRole="button" style={styles.flip}>
+                  <Text style={[type.small, { color: colors.primary, fontWeight: '600' }]}>Arah ditebak · ubah ke {out ? 'masuk' : 'keluar'}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          );
+        })}
+      </Card>
+      <PrimaryButton label={busy ? 'Mengimpor…' : `Impor ${selected.length} transaksi`} onPress={onImport} disabled={busy || selected.length === 0} />
+      <PrimaryButton label="Kembali ke teks" tone="secondary" onPress={() => setRows(null)} disabled={busy} />
+    </View>
+  );
+}
+
+function Stat({ label, value, color = colors.text }: { label: string; value: number; color?: string }) {
+  return (
+    <View style={{ flex: 1, alignItems: 'center', gap: 2 }}>
+      <Text style={[type.title, { color }]}>{value}</Text>
+      <Text style={[type.small, { color: colors.textMuted }]}>{label}</Text>
+    </View>
+  );
+}
+
+function Info({ icon, text }: { icon: string; text: string }) {
+  return (
+    <View style={styles.info}>
+      <Icon name={icon} size={18} color="#1E3A8A" />
+      <Text style={[type.caption, { color: '#1E3A8A', flex: 1, lineHeight: 19 }]}>{text}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.background },
+  content: { padding: spacing.xl, paddingTop: spacing.sm, gap: spacing.xl, paddingBottom: 48 },
+  modes: { flexDirection: 'row', gap: spacing.sm },
+  modeCard: { flex: 1, backgroundColor: colors.surface, borderRadius: 16, padding: 12, gap: 6, borderWidth: 2, minHeight: 104 },
+  modeIcon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
+  busy: { alignItems: 'center', gap: 12, paddingVertical: 48 },
+  info: { flexDirection: 'row', gap: 10, padding: 14, borderRadius: 16, backgroundColor: colors.primarySoft },
+  preview: { flexDirection: 'row', gap: 14, padding: spacing.lg },
+  thumb: { width: 88, height: 150, borderRadius: 12, backgroundColor: colors.surfaceMuted },
+  badge: { alignSelf: 'flex-start', fontSize: 12, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' },
+  between: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  mergeBox: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, backgroundColor: colors.warningSoft },
+  dateRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
+  label: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
+  textArea: { minHeight: 160, maxHeight: 280, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, padding: 12, fontSize: 13, color: colors.text, fontFamily: 'Menlo', textAlignVertical: 'top' },
+  summary: { flexDirection: 'row', paddingVertical: 14 },
+  mutRow: { paddingHorizontal: 14, paddingVertical: 10, gap: 6 },
+  mutMain: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  boxOff: { backgroundColor: colors.surface, borderColor: '#C7CCD6' },
+  flip: { marginLeft: 32, minHeight: 32, justifyContent: 'center' },
+});

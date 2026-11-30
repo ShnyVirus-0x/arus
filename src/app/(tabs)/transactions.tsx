@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActionSheetIOS, Alert, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +14,7 @@ import { useLookup } from '@/features/transactions/useLookup';
 import { useObservable } from '@/hooks/useObservable';
 import { useToday } from '@/hooks/useToday';
 import { formatRupiah } from '@/lib/money';
+import { deleteReceiptImage } from '@/services/receipts';
 import { Chip, EmptyState } from '@/ui/components';
 import { AddTransactionFab } from '@/ui/Fab';
 import { Icon } from '@/ui/Icon';
@@ -72,7 +74,10 @@ export default function TransactionsScreen() {
           {
             text: 'Hapus',
             style: 'destructive',
-            onPress: () => deleteTransaction(tx.id).catch((e) => Alert.alert('Gagal menghapus', String(e))),
+            onPress: () =>
+              deleteTransaction(tx.id)
+                .then(deleteReceiptImage)
+                .catch((e) => Alert.alert('Gagal menghapus', String(e))),
           },
         ]);
       },
@@ -156,7 +161,14 @@ export default function TransactionsScreen() {
               index === 0 && styles.itemFirst,
               index === section.data.length - 1 && styles.itemLast,
             ]}>
-            <TransactionRow tx={item} lookup={lookup} showDivider={index > 0} meta="time" onLongPress={onLongPress} />
+            <TransactionRow
+              tx={item}
+              lookup={lookup}
+              showDivider={index > 0}
+              meta="time"
+              onPress={(t) => router.push({ pathname: '/add', params: { id: t.id } })}
+              onLongPress={onLongPress}
+            />
           </View>
         )}
         ListEmptyComponent={
@@ -168,7 +180,7 @@ export default function TransactionsScreen() {
         }
         ListFooterComponent={
           sections.length > 0 ? (
-            <Text style={[type.caption, styles.hint]}>Tekan lama transaksi untuk menghapus</Text>
+            <Text style={[type.caption, styles.hint]}>Ketuk untuk mengubah · tekan lama untuk menghapus</Text>
           ) : undefined
         }
       />
