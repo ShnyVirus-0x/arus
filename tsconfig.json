@@ -9,7 +9,13 @@
       "@/assets/*": [
         "./assets/*"
       ]
-    }
+    },
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "types": [
+      "jest"
+    ],
+    "strictPropertyInitialization": false
   },
   "include": [
     "**/*.ts",

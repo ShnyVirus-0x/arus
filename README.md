@@ -1,56 +1,87 @@
-# Welcome to your Expo app 👋
+# Arus — Pencatat Keuangan Pribadi (iOS)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Aplikasi pencatat keuangan pribadi untuk iPhone. **Semua data tersimpan lokal di HP**, tanpa server.
 
-## Get started
+- **Stack:** Expo SDK 58 · React Native 0.88 · TypeScript (strict) · Expo Router · WatermelonDB (SQLite)
+- **Periode anggaran mengikuti tanggal gajian** (bawaan tanggal 25) dan berganti otomatis.
 
-1. Install dependencies
+## Fitur fase 1 (sudah jadi)
 
-   ```bash
-   npm install
-   ```
+| Layar | Isi |
+|---|---|
+| Beranda | Total saldo (bisa disembunyikan), pemasukan/pengeluaran periode berjalan, saldo per akun (e-wallet digabung), anggaran periode gajian + batas aman per hari, transaksi terbaru |
+| Tambah transaksi | Pengeluaran / pemasukan / transfer, keypad nominal, kategori, akun, hari ini/kemarin/2 hari lalu, catatan |
+| Riwayat | Geser antar periode gajian, cari (catatan, kategori, akun, nominal), filter cepat, dikelompokkan per hari, tekan lama untuk hapus |
+| Laporan | Arus kas bersih, % menabung, pengeluaran per kategori |
+| Lainnya | Tanggal gajian, aturan akhir pekan, nama panggilan |
 
-2. Start the app
+Ketuk baris akun di Beranda untuk **mencocokkan saldo** dengan saldo asli (mis. dari Livin'). Ketuk kartu anggaran untuk mengatur batas per periode.
 
-   ```bash
-   npx expo start
-   ```
+**Fase berikutnya:** Kelola akun & kategori, impor mutasi Mandiri (PDF), pindai struk (OCR), tagihan & target tabungan, Face ID, cadangan iCloud, grafik.
 
-In the output, you'll find options to open the app in a
+## Menjalankan
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+WatermelonDB memakai modul native, jadi aplikasi **tidak bisa dibuka di Expo Go**. Dibutuhkan *development build*.
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+### Tanpa Mac (EAS Build di cloud)
 
-## Get a fresh project
-
-When you're ready, run:
+Butuh akun Apple Developer (USD 99/tahun) dan akun Expo gratis.
 
 ```bash
-npm run reset-project
+npm install
+npx eas-cli@latest login
+npx eas-cli@latest build:configure
+npx eas-cli@latest device:create          # daftarkan iPhone Anda
+npx eas-cli@latest build --profile development --platform ios
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Pasang hasil build di iPhone lewat tautan dari EAS, lalu jalankan server pengembangan:
 
-### Other setup steps
+```bash
+npm start
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+### Dengan Mac + Xcode
 
-## Learn more
+```bash
+npm install
+npm run ios
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+Sebelum build pertama, ganti `ios.bundleIdentifier` di `app.json` (saat ini `com.example.arus`) dengan ID milik Anda, mis. `com.namaanda.arus`.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Perintah
 
-## Join the community
+```bash
+npm test            # 46 test: periode gajian, saldo, anggaran, keypad, riwayat, + integrasi database
+npm run typecheck   # TypeScript strict
+npm run lint        # ESLint (aturan React Hooks & React Compiler)
+```
 
-Join our community of developers creating universal apps.
+## Arsitektur
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```
+src/
+  app/                 Layar (Expo Router). (tabs)/ = tab bar native iOS, add.tsx = modal
+  domain/types.ts      Tipe domain murni, tanpa ketergantungan database
+  features/            Logika bisnis murni + teruji (period, budgetMath, balance, grouping, amountInput)
+  data/                Repository: SATU-SATUNYA tempat yang memakai WatermelonDB
+  db/                  Skema, migrasi, model WatermelonDB
+  hooks/               useObservable (data reaktif), useToday (ganti hari otomatis)
+  ui/                  Design token & komponen dasar
+```
+
+Keputusan penting:
+
+- **Uang selalu bilangan bulat rupiah**, tidak pernah float, supaya tidak ada error pembulatan.
+- **Saldo tidak disimpan**, tetapi dihitung dari saldo awal + transaksi, sehingga tidak bisa melenceng dari riwayatnya.
+- **Periode tidak disimpan**, tetapi dihitung dari tanggal hari ini + tanggal gajian. `useToday` memperbarui tanggal saat lewat tengah malam atau saat aplikasi dibuka lagi, sehingga periode dan "sisa hari" ikut berganti otomatis.
+- **Database terisolasi di `src/data` + `src/db`.** Plugin Expo untuk WatermelonDB resminya diuji sampai SDK 50. Jika build gagal di SDK ini, cukup ganti dua folder itu (mis. ke `expo-sqlite` + Drizzle) tanpa menyentuh layar dan logika.
+
+## Mengubah skema database
+
+1. Ubah `src/db/schema.ts` **dan naikkan `version`**.
+2. Tambahkan langkah migrasi di `src/db/migrations.ts`.
+3. Tambahkan test di `src/data/repositories.test.ts`.
+
+Tanpa migrasi, data pengguna yang sudah ada bisa hilang saat aplikasi diperbarui.
