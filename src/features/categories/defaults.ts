@@ -8,6 +8,8 @@ export interface DefaultCategory {
   type: CategoryType;
   icon: SFSymbol;
   color: string;
+  /** Versi seed saat kategori ini ditambahkan (default 1). Pengguna lama mendapatkannya lewat upgrade seed. */
+  since?: number;
 }
 
 /** Kategori awal. Bisa diubah pengguna; `key` hanya dipakai saat seeding. */
@@ -19,6 +21,8 @@ export const DEFAULT_CATEGORIES: DefaultCategory[] = [
   { key: 'fun', name: 'Hiburan', type: 'expense', icon: 'play.circle.fill', color: '#BE185D' },
   { key: 'health', name: 'Kesehatan', type: 'expense', icon: 'heart.fill', color: '#B91C1C' },
   { key: 'education', name: 'Pendidikan', type: 'expense', icon: 'book.fill', color: '#1D4ED8' },
+  { key: 'transfer-out', name: 'Transfer Keluar', type: 'expense', icon: 'arrow.up.right', color: '#0E7490', since: 2 },
+  { key: 'admin-fee', name: 'Biaya Admin', type: 'expense', icon: 'building.columns.fill', color: '#64748B', since: 2 },
   { key: 'other-expense', name: 'Lainnya', type: 'expense', icon: 'ellipsis.circle.fill', color: '#475569' },
   { key: 'salary', name: 'Gaji', type: 'income', icon: 'briefcase.fill', color: '#0F7B53' },
   { key: 'bonus', name: 'Bonus', type: 'income', icon: 'gift.fill', color: '#B45309' },
@@ -26,6 +30,9 @@ export const DEFAULT_CATEGORIES: DefaultCategory[] = [
   { key: 'side', name: 'Sampingan', type: 'income', icon: 'wallet.pass.fill', color: '#7E22CE' },
   { key: 'other-income', name: 'Lainnya', type: 'income', icon: 'ellipsis.circle.fill', color: '#475569' },
 ];
+
+export const TRANSFER_OUT_CATEGORY = 'Transfer Keluar';
+export const ADMIN_FEE_CATEGORY = 'Biaya Admin';
 
 export interface DefaultAccount {
   name: string;

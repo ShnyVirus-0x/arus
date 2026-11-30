@@ -280,15 +280,24 @@ export async function updateTransaction(id: string, input: NewTransactionInput):
   notify('transactions');
 }
 
-/** Banyak transaksi sekaligus (impor) dalam SATU transaksi SQLite: semua tersimpan atau tidak sama sekali. */
-export async function importTransactions(inputs: NewTransactionInput[]): Promise<number> {
+async function insertAll(inputs: NewTransactionInput[], defaultSource: TransactionSource): Promise<number> {
   inputs.forEach(validate);
   if (inputs.length === 0) return 0;
   await db().transaction(async (tx) => {
-    for (const input of inputs) await tx.run(INSERT_TX, insertTxParams(db().newId(), input, 'mutation'));
+    for (const input of inputs) await tx.run(INSERT_TX, insertTxParams(db().newId(), input, defaultSource));
   });
   notify('transactions');
   return inputs.length;
+}
+
+/** Banyak transaksi sekaligus (impor) dalam SATU transaksi SQLite: semua tersimpan atau tidak sama sekali. */
+export function importTransactions(inputs: NewTransactionInput[]): Promise<number> {
+  return insertAll(inputs, 'mutation');
+}
+
+/** Beberapa transaksi manual yang saling terkait (mis. transfer + biaya admin): atomik. */
+export function createTransactions(inputs: NewTransactionInput[]): Promise<number> {
+  return insertAll(inputs, 'manual');
 }
 
 /** Gabungkan struk ke transaksi yang sudah ada (mis. dari mutasi): tempel foto & rincian. */

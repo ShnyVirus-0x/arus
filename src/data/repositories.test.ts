@@ -40,7 +40,8 @@ describe('seed', () => {
     expect(accounts.map((a) => a.name)).toEqual(['Mandiri', 'Tunai', 'DANA', 'OVO']);
     expect(accounts.find((a) => a.name === 'DANA')?.isHiddenOnHome).toBe(true);
     const categories = await firstValueFrom(observeCategories());
-    expect(categories).toHaveLength(13);
+    expect(categories).toHaveLength(15);
+    expect(categories.filter((c) => c.name === 'Transfer Keluar' || c.name === 'Biaya Admin')).toHaveLength(2);
   });
 });
 
