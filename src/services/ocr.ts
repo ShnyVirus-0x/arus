@@ -1,10 +1,21 @@
-import TextRecognition from '@react-native-ml-kit/text-recognition';
+import { groupIntoRows } from '@/features/import/ocrRows';
 
-import { groupIntoRows, type OcrLine } from '@/features/import/ocrRows';
+import { ArusNative } from '../../modules/arus-native';
 
-/** OCR di perangkat (Google ML Kit, model Latin). Tidak ada gambar yang dikirim ke internet. */
+export class NativeUnavailableError extends Error {
+  constructor() {
+    super('Fitur ini butuh development build Arus (tidak tersedia di Expo Go).');
+    this.name = 'NativeUnavailableError';
+  }
+}
+
+/** OCR di perangkat dengan Apple Vision. Tidak ada gambar yang dikirim ke internet. */
 export async function recognizeLines(imageUri: string): Promise<string[]> {
-  const result = await TextRecognition.recognize(imageUri);
-  const lines: OcrLine[] = result.blocks.flatMap((block) => block.lines.map((line) => ({ text: line.text, frame: line.frame })));
-  return groupIntoRows(lines);
+  if (!ArusNative) throw new NativeUnavailableError();
+  const lines = await ArusNative.recognizeText(imageUri);
+  return groupIntoRows(
+    lines
+      .filter((l) => l.confidence >= 0.3 && l.text.trim())
+      .map((l) => ({ text: l.text, frame: { top: l.top, left: l.left, width: l.width, height: l.height } })),
+  );
 }

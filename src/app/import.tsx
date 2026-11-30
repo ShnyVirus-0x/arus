@@ -19,7 +19,9 @@ import { useLookup } from '@/features/transactions/useLookup';
 import { useObservable } from '@/hooks/useObservable';
 import { formatShortDate } from '@/lib/date';
 import { formatRupiah } from '@/lib/money';
+import { promptPassword } from '@/lib/prompt';
 import { recognizeLines } from '@/services/ocr';
+import { extractPdfText } from '@/services/pdf';
 import { prepareImage, saveReceiptImage } from '@/services/receipts';
 import { Card } from '@/ui/components';
 import { Field, MoneyField, OptionPills, PrimaryButton, ScreenHeader } from '@/ui/form';
@@ -341,11 +343,44 @@ function MutationImport() {
   };
 
   const pickFile = async () => {
-    const res = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/plain', 'public.comma-separated-values-text', 'public.plain-text'], copyToCacheDirectory: true });
+    const res = await DocumentPicker.getDocumentAsync({
+      type: ['application/pdf', 'text/csv', 'text/plain', 'public.comma-separated-values-text', 'public.plain-text'],
+      copyToCacheDirectory: true,
+    });
     if (res.canceled || !res.assets[0]) return;
-    const content = await new File(res.assets[0].uri).text();
-    setText(content.slice(0, 200_000));
-    read(content);
+    const asset = res.assets[0];
+    const file = new File(asset.uri);
+    setBusy(true);
+    try {
+      let content: string;
+      if (asset.mimeType === 'application/pdf' || /\.pdf$/i.test(asset.name)) {
+        let result = await extractPdfText(asset.uri);
+        // e-Statement bank sering dikunci password; beri 3 kesempatan.
+        for (let attempt = 0; result.locked && attempt < 3; attempt++) {
+          setBusy(false);
+          const password = await promptPassword(
+            result.wrongPassword ? 'Password salah' : 'PDF terkunci',
+            'Masukkan password PDF (biasanya diberitahukan bank di email e-Statement). Password tidak disimpan.',
+            'Buka',
+          );
+          if (password === null) return;
+          setBusy(true);
+          result = await extractPdfText(asset.uri, password);
+        }
+        if (result.locked) throw new Error('PDF tidak bisa dibuka: password salah.');
+        if (!result.text.trim()) throw new Error('PDF tidak berisi teks (mungkin hasil scan gambar). Coba unduh ulang dari aplikasi bank.');
+        content = result.text;
+      } else {
+        content = await file.text();
+      }
+      setText(content.slice(0, 200_000));
+      read(content);
+    } catch (e) {
+      Alert.alert('Gagal membaca file', e instanceof Error ? e.message : String(e));
+    } finally {
+      if (file.exists) file.delete(); // salinan sementara di cache
+      setBusy(false);
+    }
   };
 
   const onImport = async () => {
@@ -366,7 +401,7 @@ function MutationImport() {
       <View style={{ gap: spacing.lg }}>
         <Info
           icon="doc.text"
-          text="Buka mutasi atau e-Statement dari Livin' by Mandiri, pilih semua teksnya lalu salin, dan tempel di bawah. Bisa juga memilih file CSV/TXT. File PDF belum bisa dibaca langsung."
+          text="Buka mutasi atau e-Statement dari Livin' by Mandiri, atau pilih file PDF (PDF berpassword didukung), CSV, atau TXT. Bisa juga salin teksnya dan tempel di bawah. Semua dibaca di iPhone."
         />
         <OptionPills label="Rekening" options={banks.map((a) => ({ value: a.id, label: a.name, color: a.color }))} value={effAccount} onChange={setAccountId} />
         <View style={{ gap: 6 }}>
@@ -384,7 +419,7 @@ function MutationImport() {
           />
         </View>
         <PrimaryButton label="Baca mutasi" onPress={() => read(text)} disabled={!text.trim() || !effAccount} />
-        <PrimaryButton label="Pilih file CSV / TXT" tone="secondary" onPress={pickFile} />
+        <PrimaryButton label={busy ? 'Membaca file…' : 'Pilih file PDF / CSV / TXT'} tone="secondary" onPress={pickFile} disabled={busy} />
       </View>
     );
   }

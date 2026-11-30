@@ -21,11 +21,17 @@ Aplikasi pencatat keuangan pribadi untuk iPhone. **Semua data tersimpan lokal di
 
 ## Batasan yang perlu diketahui
 
-- **Belum diuji di iPhone sungguhan.** Semua logika teruji (88 test), bundle & prebuild iOS berhasil, tetapi build native belum dijalankan.
-- **Kompatibilitas native:** plugin Expo WatermelonDB resminya diuji sampai SDK 50, dan `@react-native-ml-kit/text-recognition` memakai NativeModules gaya lama. Keduanya perlu dibuktikan saat build pertama.
-- **Mutasi Mandiri:** parser dibuat toleran untuk format umum bank Indonesia, tetapi **belum diverifikasi dengan file mutasi Mandiri asli**. PDF belum dibaca langsung; salin teksnya dari PDF lalu tempel.
-- **Cadangan JSON tidak terenkripsi.** Simpan di tempat pribadi. Foto struk tidak ikut dalam file cadangan (tercadang lewat cadangan iCloud iPhone).
+- **Build native diverifikasi oleh CI**, bukan di iPhone fisik. Workflow `.github/workflows/ci.yml` meng-compile aplikasi untuk simulator iOS di runner macOS dan menjalankannya 30 detik (screenshot + log diunggah sebagai artifact). Plugin Expo WatermelonDB resminya diuji sampai SDK 50; CI inilah yang membuktikannya di SDK 58.
+- **Mutasi Mandiri:** PDF (termasuk berpassword) dibaca langsung dengan PDFKit, tetapi parser **belum diverifikasi dengan file mutasi Mandiri asli**. Selalu periksa pratinjau sebelum impor.
+- Cadangan dienkripsi AES-256-GCM dengan password (kunci dari scrypt). **Lupa password = cadangan tidak bisa dibuka.** File CSV tidak terenkripsi. Foto struk tidak ikut di file cadangan (tercadang lewat cadangan iCloud iPhone).
 - iOS tidak mengizinkan aplikasi membaca notifikasi/SMS aplikasi lain, jadi pencatatan otomatis penuh dari DANA/OVO/Mandiri tidak mungkin.
+
+## Modul native lokal
+
+`modules/arus-native` (Swift, Expo Modules API) — tanpa library pihak ketiga:
+
+- `recognizeText(uri)` — OCR dengan **Apple Vision** (bahasa id-ID/en-US, koreksi bahasa dimatikan agar angka tidak "dibetulkan").
+- `extractPdfText(uri, password?)` — teks PDF per baris dengan **PDFKit**, mendukung PDF terkunci.
 
 ## Menjalankan
 
@@ -61,7 +67,7 @@ Sebelum build pertama, ganti `ios.bundleIdentifier` di `app.json` (saat ini `com
 ## Perintah
 
 ```bash
-npm test            # 88 test: logika bisnis, parser struk & mutasi, cadangan, + integrasi database & migrasi
+npm test            # 109 test: logika bisnis, parser, enkripsi cadangan, + integrasi database & migrasi
 npm run typecheck   # TypeScript strict
 npm run lint        # ESLint (aturan React Hooks & React Compiler)
 ```
@@ -75,7 +81,9 @@ src/
   features/            Logika bisnis murni + teruji (periode, anggaran, saldo, tagihan, target, impor, laporan, cadangan)
   data/                Repository: SATU-SATUNYA tempat yang memakai WatermelonDB
   db/                  Skema (v2), migrasi, model WatermelonDB
-  services/            Integrasi perangkat: OCR, foto struk, notifikasi, Face ID, berbagi file
+  services/            Integrasi perangkat: OCR, PDF, foto struk, notifikasi, Face ID, berbagi file
+modules/arus-native/   Modul native Swift (Vision + PDFKit)
+.github/workflows/     CI: test + build simulator iOS + smoke test
   hooks/               useObservable (data reaktif), useToday (ganti hari otomatis)
   ui/                  Design token & komponen dasar
 ```

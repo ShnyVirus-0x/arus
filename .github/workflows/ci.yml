@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  EXPO_NO_TELEMETRY: 1
+
+jobs:
+  checks:
+    name: Typecheck, lint, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --ci
+
+  ios:
+    name: Build iOS (simulator) + smoke test
+    needs: checks
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - run: npm ci
+
+      # Membuat folder ios/ dari app.json + config plugin, lalu pod install.
+      - name: Prebuild
+        run: npx expo prebuild --platform ios --clean
+        env:
+          CI: 1
+
+      # Release = JS dibundel ke dalam app, tanpa Metro. Simulator tidak butuh tanda tangan Apple.
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace ios/Arus.xcworkspace \
+            -scheme Arus \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build > build.log 2>&1 || { grep -E "error:" build.log | head -50; exit 1; }
+          test -d build/Build/Products/Release-iphonesimulator/Arus.app
+
+      # Membuktikan modul native (WatermelonDB JSI, ArusNative, Expo modules) termuat
+      # dan database berhasil dibuat saat start: aplikasi harus tetap hidup.
+      - name: Smoke test in simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9]+[^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
+          echo "Simulator: $DEVICE"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" build/Build/Products/Release-iphonesimulator/Arus.app
+          xcrun simctl launch "$DEVICE" com.example.arus
+          sleep 30
+          xcrun simctl io "$DEVICE" screenshot smoke.png
+          xcrun simctl spawn "$DEVICE" log show --last 3m --style compact --predicate 'process == "Arus"' > app.log || true
+          if ! xcrun simctl spawn "$DEVICE" launchctl list | grep -q "com.example.arus"; then
+            echo "::error::Aplikasi crash saat dibuka. Lihat app.log di artifact."
+            grep -iE "fatal|exception|crash" app.log | tail -40 || true
+            exit 1
+          fi
+          if grep -E "\[(db|boot)\]" app.log; then
+            echo "::error::Database gagal dibuka saat start. Lihat app.log & smoke.png di artifact."
+            exit 1
+          fi
+          echo "Aplikasi berjalan normal setelah 30 detik."
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-smoke-test
+          path: |
+            smoke.png
+            app.log
+            build.log
+          if-no-files-found: ignore
