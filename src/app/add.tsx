@@ -15,8 +15,10 @@ import {
   ValidationError,
 } from '@/data/repositories';
 import type { Transaction, TransactionType } from '@/domain/types';
+import { useSettings } from '@/data/settings';
 import { ADMIN_FEE_CATEGORY, TRANSFER_OUT_CATEGORY } from '@/features/categories/defaults';
 import { applyKey, digitsToAmount, type KeypadKey } from '@/features/transactions/amountInput';
+import { rememberBackdate } from '@/features/transactions/quickDates';
 import {
   buildExternalTransfer,
   COMMON_DESTINATIONS,
@@ -30,7 +32,7 @@ import {
 import { useLookup } from '@/features/transactions/useLookup';
 import { formatRupiah } from '@/lib/money';
 import { deleteReceiptImage, useReceiptUri } from '@/services/receipts';
-import { DateTimeField } from '@/ui/DateTimeField';
+import { QuickDatePicker } from '@/ui/QuickDatePicker';
 import { Field, HeaderAction, OptionPills, ScreenHeader } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
 import { colors, radius, spacing, type } from '@/ui/theme';
@@ -54,6 +56,7 @@ export default function AddTransactionScreen() {
   const params = useLocalSearchParams<{ type?: string; id?: string }>();
   const editId = typeof params.id === 'string' ? params.id : null;
   const { accounts, categories, lookup } = useLookup();
+  const { payday, weekendRule } = useSettings();
 
   const [loaded, setLoaded] = useState<Transaction | null>(null);
   const [txType, setTxType] = useState<TransactionType>(isTxType(params.type) ? params.type : 'expense');
@@ -64,7 +67,6 @@ export default function AddTransactionScreen() {
   const [note, setNote] = useState('');
   const [occurredAt, setOccurredAt] = useState(() => new Date());
   const [saving, setSaving] = useState(false);
-  const [maxDate] = useState(() => new Date(Date.now() + 86_400_000));
   // Transfer ke rekening orang lain
   const [recipient, setRecipient] = useState<Recipient>({ bank: '', name: '' });
   const [fee, setFee] = useState(0);
@@ -181,6 +183,7 @@ export default function AddTransactionScreen() {
           throw new ValidationError(e instanceof Error ? e.message : String(e));
         }
         await createTransactions(list);
+        rememberBackdate(occurredAt);
         // Riwayat penerima hanya kenyamanan: kegagalan menyimpannya tidak membatalkan transaksi.
         kvSet(RECIPIENTS_KEY, rememberRecipient(recents, recipient)).catch(() => undefined);
         haptic.success();
@@ -189,7 +192,10 @@ export default function AddTransactionScreen() {
       }
       const input = { type: txType, amount, accountId: accountId ?? '', toAccountId, categoryId, note, occurredAt: occurredAt.getTime() };
       if (editId) await updateTransaction(editId, input);
-      else await createTransaction({ ...input, source: 'manual' });
+      else {
+        await createTransaction({ ...input, source: 'manual' });
+        rememberBackdate(occurredAt);
+      }
       haptic.success();
       router.back();
     } catch (e) {
@@ -245,6 +251,8 @@ export default function AddTransactionScreen() {
             {formatRupiah(amount)}
           </Text>
         </View>
+
+        <QuickDatePicker value={occurredAt} onChange={setOccurredAt} payday={payday} weekendRule={weekendRule} />
 
         {txType !== 'transfer' ? (
           <View style={styles.block}>
@@ -342,12 +350,6 @@ export default function AddTransactionScreen() {
           </View>
         ) : null}
 
-        <View style={styles.dateRow}>
-          <Icon name="calendar" size={18} color={colors.textMuted} />
-          <Text style={[type.body, { color: colors.text, flex: 1 }]}>Waktu</Text>
-          <DateTimeField value={occurredAt} maximumDate={maxDate} onChange={setOccurredAt} accessibilityLabel="Tanggal dan jam transaksi" />
-        </View>
-
         <View style={styles.noteBox}>
           <Icon name="note.text" size={18} color={colors.textMuted} />
           <TextInput
@@ -411,7 +413,6 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   catItem: { width: '23%', flexGrow: 1, height: 72, borderRadius: 16, borderWidth: 2, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 2 },
   externalBox: { gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: '#F7F8FA' },
-  dateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   noteBox: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   noteInput: { flex: 1, fontSize: 15, color: colors.text, paddingVertical: 12 },
   receipt: { width: '100%', height: 220, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
