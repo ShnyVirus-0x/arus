@@ -89,3 +89,8 @@ const styles = StyleSheet.create({
   cover: { ...StyleSheet.absoluteFill, backgroundColor: colors.hero, alignItems: 'center', justifyContent: 'center', gap: 16 },
   button: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 52, paddingHorizontal: 24, borderRadius: 16, backgroundColor: colors.surface, marginTop: 8 },
 });
+
+/** Persiapan saat kunci dinyalakan. iOS: cukup pastikan Face ID/kode sandi tersedia. */
+export async function prepareLock(): Promise<boolean> {
+  return canUseBiometrics();
+}

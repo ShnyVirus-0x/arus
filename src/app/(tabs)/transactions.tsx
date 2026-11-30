@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActionSheetIOS, Alert, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { deleteTransaction, observeTransactionsBetween } from '@/data/repositories';
@@ -19,6 +19,7 @@ import { Chip, EmptyState } from '@/ui/components';
 import { AddTransactionFab } from '@/ui/Fab';
 import { Icon } from '@/ui/Icon';
 import { colors, MIN_TOUCH, radius, spacing, type } from '@/ui/theme';
+import { showActionSheet, showAlert } from '@/ui/dialog';
 
 const EMPTY: Transaction[] = [];
 
@@ -65,11 +66,11 @@ export default function TransactionsScreen() {
   const cashflow = useMemo(() => computeCashflow(txs), [txs]);
 
   const onLongPress = (tx: Transaction) => {
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       { options: ['Hapus transaksi', 'Batal'], destructiveButtonIndex: 0, cancelButtonIndex: 1 },
       (index) => {
         if (index !== 0) return;
-        Alert.alert('Hapus transaksi?', 'Saldo akun akan dihitung ulang. Tindakan ini tidak bisa dibatalkan.', [
+        showAlert('Hapus transaksi?', 'Saldo akun akan dihitung ulang. Tindakan ini tidak bisa dibatalkan.', [
           { text: 'Batal', style: 'cancel' },
           {
             text: 'Hapus',
@@ -77,7 +78,7 @@ export default function TransactionsScreen() {
             onPress: () =>
               deleteTransaction(tx.id)
                 .then(deleteReceiptImage)
-                .catch((e) => Alert.alert('Gagal menghapus', String(e))),
+                .catch((e) => showAlert('Gagal menghapus', String(e))),
           },
         ]);
       },

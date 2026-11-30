@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { observeAllTransactions } from '@/data/repositories';
@@ -13,11 +13,12 @@ import { useToday } from '@/hooks/useToday';
 import { promptPassword, promptRupiah, promptText } from '@/lib/prompt';
 import { MIN_PASSWORD_LENGTH, validatePassword } from '@/features/backup/encryption';
 import { applyBackup, decryptPickedBackup, exportBackup, exportCsv, pickBackup } from '@/services/backupFiles';
-import { canUseBiometrics } from '@/services/LockGate';
-import { requestNotificationPermission } from '@/services/notifications';
+import { prepareLock } from '@/services/LockGate';
+import { NOTIFICATIONS_SUPPORTED, requestNotificationPermission } from '@/services/notifications';
 import { Card } from '@/ui/components';
 import { GroupTitle, ListRow } from '@/ui/form';
 import { colors, spacing, type } from '@/ui/theme';
+import { showAlert } from '@/ui/dialog';
 
 const EMPTY: Transaction[] = [];
 
@@ -30,13 +31,13 @@ export default function MoreScreen() {
   const [busy, setBusy] = useState(false);
   const period = useMemo(() => getPayPeriod(today, settings.payday, settings.weekendRule), [today, settings.payday, settings.weekendRule]);
 
-  const fail = (e: unknown) => Alert.alert('Gagal', e instanceof Error ? e.message : String(e));
+  const fail = (e: unknown) => showAlert('Gagal', e instanceof Error ? e.message : String(e));
   const save = (patch: Parameters<typeof updateSettings>[0]) => updateSettings(patch).catch(fail);
 
   const onPayday = async () => {
     const value = await promptRupiah('Tanggal gajian', 'Masukkan tanggal 1–31. Untuk bulan yang lebih pendek dipakai hari terakhir bulan itu.', String(settings.payday));
     if (value === null) return;
-    if (value < 1 || value > 31) return Alert.alert('Tanggal tidak valid', 'Masukkan angka 1 sampai 31.');
+    if (value < 1 || value > 31) return showAlert('Tanggal tidak valid', 'Masukkan angka 1 sampai 31.');
     save({ payday: value });
   };
 
@@ -46,15 +47,23 @@ export default function MoreScreen() {
   };
 
   const onLock = async (on: boolean) => {
-    if (on && !(await canUseBiometrics())) {
-      return Alert.alert('Face ID belum siap', 'Aktifkan Face ID atau kode sandi di Pengaturan iPhone terlebih dahulu.');
+    if (on) {
+      let ready = false;
+      try {
+        ready = await prepareLock();
+      } catch {
+        ready = false;
+      }
+      if (!ready) {
+        return showAlert('Face ID belum siap', 'Pastikan Face ID atau kode sandi aktif di Pengaturan iPhone, lalu izinkan Arus memakainya.');
+      }
     }
     save({ lockEnabled: on });
   };
 
   const onReminders = async (on: boolean) => {
     if (on && !(await requestNotificationPermission())) {
-      return Alert.alert('Notifikasi ditolak', 'Izinkan notifikasi untuk Arus di Pengaturan iPhone.');
+      return showAlert('Notifikasi ditolak', 'Izinkan notifikasi untuk Arus di Pengaturan iPhone.');
     }
     save({ billReminders: on });
   };
@@ -76,10 +85,10 @@ export default function MoreScreen() {
       const password = await promptPassword('Password cadangan', `Minimal ${MIN_PASSWORD_LENGTH} karakter. File hanya bisa dibuka dengan password ini — jika lupa, cadangan TIDAK bisa dipulihkan.`);
       if (password === null) return;
       const problem = validatePassword(password);
-      if (problem) return Alert.alert('Password terlalu pendek', problem);
+      if (problem) return showAlert('Password terlalu pendek', problem);
       const again = await promptPassword('Ulangi password', 'Ketik sekali lagi untuk memastikan.');
       if (again === null) return;
-      if (again !== password) return Alert.alert('Password tidak sama', 'Silakan ulangi.');
+      if (again !== password) return showAlert('Password tidak sama', 'Silakan ulangi.');
       await exportBackup(settings, password);
     });
 
@@ -97,7 +106,7 @@ export default function MoreScreen() {
       }
       const chosen = backup;
       await new Promise<void>((resolve) =>
-        Alert.alert(
+        showAlert(
           'Pulihkan cadangan?',
           `Cadangan ${chosen.exportedAt.slice(0, 10)} berisi ${chosen.transactions.length} transaksi. SEMUA data saat ini akan diganti.`,
           [
@@ -107,7 +116,7 @@ export default function MoreScreen() {
               style: 'destructive',
               onPress: () =>
                 applyBackup(chosen)
-                  .then(() => Alert.alert('Berhasil', 'Data dipulihkan.'))
+                  .then(() => showAlert('Berhasil', 'Data dipulihkan.'))
                   .catch(fail)
                   .finally(resolve),
             },
@@ -150,14 +159,18 @@ export default function MoreScreen() {
           subtitle="Juga menyembunyikan layar di app switcher"
           right={<Switch value={settings.lockEnabled} onValueChange={onLock} trackColor={{ true: colors.income }} accessibilityLabel="Kunci dengan Face ID" />}
         />
-        <ListRow
-          divider
-          icon="bell.fill"
-          color={colors.warning}
-          title="Pengingat tagihan"
-          subtitle="H-3 dan hari jatuh tempo, jam 09.00"
-          right={<Switch value={settings.billReminders} onValueChange={onReminders} trackColor={{ true: colors.income }} accessibilityLabel="Pengingat tagihan" />}
-        />
+        {NOTIFICATIONS_SUPPORTED ? (
+          <ListRow
+            divider
+            icon="bell.fill"
+            color={colors.warning}
+            title="Pengingat tagihan"
+            subtitle="H-3 dan hari jatuh tempo, jam 09.00"
+            right={<Switch value={settings.billReminders} onValueChange={onReminders} trackColor={{ true: colors.income }} accessibilityLabel="Pengingat tagihan" />}
+          />
+        ) : (
+          <ListRow divider icon="bell.fill" color={colors.textMuted} title="Pengingat tagihan" subtitle="Versi web: tagihan terdekat tampil di Beranda (iOS tidak mengizinkan notifikasi terjadwal dari web app)." />
+        )}
       </Group>
 
       <Group title="Data & cadangan">

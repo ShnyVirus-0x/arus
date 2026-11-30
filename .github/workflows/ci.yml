@@ -30,6 +30,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test -- --ci
+      - run: npm run test:web -- --ci
 
   # Build iOS memakai runner macOS (repo private: menit dihitung 10x), jadi hanya
   # dijalankan manual lewat tombol "Run workflow". Build IPA (ipa.yml) juga

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { deleteBill, observeBills, saveBill, ValidationError } from '@/data/repositories';
 import type { Bill } from '@/domain/types';
@@ -8,6 +8,7 @@ import { useLookup } from '@/features/transactions/useLookup';
 import { useObservable } from '@/hooks/useObservable';
 import { Field, HeaderAction, MoneyField, OptionPills, PrimaryButton, ScreenHeader } from '@/ui/form';
 import { colors, spacing, type } from '@/ui/theme';
+import { showAlert } from '@/ui/dialog';
 
 const EMPTY: Bill[] = [];
 
@@ -39,14 +40,14 @@ function Form({ existing }: { existing: Bill | null }) {
       await saveBill(existing?.id ?? null, { name, amount, dueDay: Number(dueDay), accountId: effAccount ?? '', categoryId: effCategory ?? '', isActive: active });
       router.back();
     } catch (e) {
-      Alert.alert(e instanceof ValidationError ? 'Periksa lagi' : 'Gagal menyimpan', e instanceof Error ? e.message : String(e));
+      showAlert(e instanceof ValidationError ? 'Periksa lagi' : 'Gagal menyimpan', e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };
 
   const onDelete = () =>
     existing &&
-    Alert.alert('Hapus tagihan?', 'Transaksi pembayaran yang sudah tercatat tetap ada.', [
+    showAlert('Hapus tagihan?', 'Transaksi pembayaran yang sudah tercatat tetap ada.', [
       { text: 'Batal', style: 'cancel' },
       { text: 'Hapus', style: 'destructive', onPress: () => deleteBill(existing.id).then(() => router.back()) },
     ]);

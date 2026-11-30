@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import {
   createAccount,
@@ -18,6 +18,7 @@ import { formatRupiah } from '@/lib/money';
 import { Card } from '@/ui/components';
 import { ColorPicker, Field, MoneyField, OptionPills, PrimaryButton, ScreenHeader } from '@/ui/form';
 import { colors, spacing, type } from '@/ui/theme';
+import { showAlert } from '@/ui/dialog';
 
 const EMPTY: Transaction[] = [];
 const KIND_OPTIONS: { value: AccountKind; label: string }[] = [
@@ -58,7 +59,7 @@ function Form({ existing, balance }: { existing: ReturnType<typeof useLookup>['a
       await fn();
       router.back();
     } catch (e) {
-      Alert.alert(e instanceof ValidationError ? 'Periksa lagi' : 'Gagal menyimpan', e instanceof Error ? e.message : String(e));
+      showAlert(e instanceof ValidationError ? 'Periksa lagi' : 'Gagal menyimpan', e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };
@@ -76,7 +77,7 @@ function Form({ existing, balance }: { existing: ReturnType<typeof useLookup>['a
   const onArchive = () => {
     if (!existing) return;
     if (!existing.isArchived && balance !== 0) {
-      Alert.alert('Saldo belum nol', `Pindahkan dulu sisa ${formatRupiah(balance)} ke akun lain (transfer), lalu arsipkan.`);
+      showAlert('Saldo belum nol', `Pindahkan dulu sisa ${formatRupiah(balance)} ke akun lain (transfer), lalu arsipkan.`);
       return;
     }
     run(() => setAccountArchived(existing.id, !existing.isArchived));

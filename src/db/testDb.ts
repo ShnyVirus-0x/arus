@@ -14,6 +14,21 @@ interface NodeDatabaseSync {
   prepare(sql: string): NodeStatement;
 }
 
+/**
+ * ARUS_TEST_DB=sqljs menjalankan test yang sama di atas sql.js (mesin PWA);
+ * bawaan: node:sqlite (setara expo-sqlite di iOS).
+ */
+export async function createTestDatabaseFor(): Promise<SqlDatabase> {
+  if (process.env.ARUS_TEST_DB === 'sqljs') {
+    const { createSqlJsDatabase } = jest.requireActual('./sqljs') as typeof import('./sqljs');
+    const initSqlJs = jest.requireActual('sql.js') as (c?: object) => Promise<{ Database: new () => import('./sqljs').SqlJsDatabase }>;
+    const SQL = await initSqlJs();
+    let n = 0;
+    return createSqlJsDatabase(new SQL.Database(), () => `id-${++n}`, () => undefined);
+  }
+  return createTestDatabase();
+}
+
 export function createTestDatabase(): SqlDatabase {
   const { DatabaseSync } = jest.requireActual('node:sqlite') as { DatabaseSync: new (path: string) => NodeDatabaseSync };
   const conn = new DatabaseSync(':memory:');

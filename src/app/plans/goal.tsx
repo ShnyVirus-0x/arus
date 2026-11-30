@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { archiveGoal, observeGoals, saveGoal, ValidationError } from '@/data/repositories';
 import type { Goal } from '@/domain/types';
@@ -8,6 +8,7 @@ import { useObservable } from '@/hooks/useObservable';
 import { MONTHS_SHORT } from '@/lib/date';
 import { ColorPicker, Field, HeaderAction, MoneyField, OptionPills, PrimaryButton, ScreenHeader } from '@/ui/form';
 import { colors, spacing, type } from '@/ui/theme';
+import { showAlert } from '@/ui/dialog';
 
 const EMPTY: Goal[] = [];
 
@@ -42,7 +43,7 @@ function Form({ existing }: { existing: Goal | null }) {
       await saveGoal(existing?.id ?? null, { name, target, color, deadline: hasDeadline ? Number(deadline) : null });
       router.back();
     } catch (e) {
-      Alert.alert(e instanceof ValidationError ? 'Periksa lagi' : 'Gagal menyimpan', e instanceof Error ? e.message : String(e));
+      showAlert(e instanceof ValidationError ? 'Periksa lagi' : 'Gagal menyimpan', e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };
@@ -59,7 +60,7 @@ function Form({ existing }: { existing: Goal | null }) {
               icon="archivebox"
               label="Arsipkan target"
               onPress={() =>
-                Alert.alert('Arsipkan target?', 'Target disembunyikan dari daftar.', [
+                showAlert('Arsipkan target?', 'Target disembunyikan dari daftar.', [
                   { text: 'Batal', style: 'cancel' },
                   { text: 'Arsipkan', style: 'destructive', onPress: () => archiveGoal(existing.id).then(() => router.back()) },
                 ])

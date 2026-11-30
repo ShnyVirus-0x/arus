@@ -35,3 +35,8 @@ export function deleteReceiptImage(fileName: string | null): void {
   const file = new File(dir(), fileName);
   if (file.exists) file.delete();
 }
+
+/** URL tampilan foto struk. (Versi web memuatnya dari IndexedDB secara asinkron.) */
+export function useReceiptUri(fileName: string | null): string | null {
+  return fileName ? receiptUri(fileName) : null;
+}

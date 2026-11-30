@@ -7,6 +7,7 @@
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",
     "@react-native-community/datetimepicker": "9.2.1",
+    "@tesseract.js-data/ind": "^1.0.0",
     "expo": "~58.1.0",
     "expo-build-properties": "~58.0.12",
     "expo-constants": "~58.0.16",
@@ -32,6 +33,7 @@
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.1.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -42,7 +44,9 @@
     "react-native-svg": "15.16.0",
     "react-native-web": "~0.21.4",
     "react-native-worklets": "0.13.0",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "sql.js": "^1.15.2",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",
@@ -58,7 +62,11 @@
     "ios": "expo run:ios",
     "lint": "expo lint",
     "test": "jest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:web": "ARUS_TEST_DB=sqljs jest src/data src/db",
+    "web:vendor": "node scripts/copy-web-vendor.js",
+    "web": "npm run web:vendor && expo start --web",
+    "build:web": "npm run web:vendor && expo export --platform web && node scripts/finalize-web.js"
   },
   "private": true
 }

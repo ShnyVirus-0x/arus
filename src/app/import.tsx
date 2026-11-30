@@ -1,12 +1,9 @@
-import DateTimePicker from '@react-native-community/datetimepicker';
 import * as DocumentPicker from 'expo-document-picker';
-import { File } from 'expo-file-system';
-import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { attachReceipt, createTransaction, importTransactions, observeAllTransactions, type NewTransactionInput } from '@/data/repositories';
 import type { Account, Category, Transaction } from '@/domain/types';
@@ -21,12 +18,16 @@ import { formatShortDate } from '@/lib/date';
 import { formatRupiah } from '@/lib/money';
 import { promptPassword } from '@/lib/prompt';
 import { recognizeLines } from '@/services/ocr';
+import { discardPicked, readPickedText } from '@/services/files';
+import { DateTimeField } from '@/ui/DateTimeField';
 import { extractPdfText } from '@/services/pdf';
 import { prepareImage, saveReceiptImage } from '@/services/receipts';
 import { Card } from '@/ui/components';
 import { Field, MoneyField, OptionPills, PrimaryButton, ScreenHeader } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
 import { colors, radius, spacing, tint, type } from '@/ui/theme';
+import { showAlert } from '@/ui/dialog';
+import { haptic } from '@/lib/haptics';
 
 type Mode = 'receipt' | 'mutation' | 'ewallet';
 const EMPTY: Transaction[] = [];
@@ -117,9 +118,9 @@ function ImageImport({ source }: { source: 'receipt' | 'ewallet' }) {
     if (from === 'camera') {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Akses kamera ditolak', 'Izinkan kamera di Pengaturan untuk memotret struk.', [
+        showAlert('Akses kamera ditolak', 'Izinkan kamera di Pengaturan untuk memotret struk.', [
           { text: 'Batal', style: 'cancel' },
-          { text: 'Buka Pengaturan', onPress: () => Linking.openSettings() },
+          ...(Platform.OS === 'web' ? [] : [{ text: 'Buka Pengaturan', onPress: () => Linking.openSettings() }]),
         ]);
         return;
       }
@@ -144,7 +145,7 @@ function ImageImport({ source }: { source: 'receipt' | 'ewallet' }) {
       setCategoryId(suggestCategoryId(`${r.merchant ?? ''}\n${r.rawText}`, 'expense', categories));
       setMerge(true);
     } catch (e) {
-      Alert.alert('Gagal membaca', `${e instanceof Error ? e.message : String(e)} Pastikan foto jelas, cahaya cukup, dan struk diratakan.`);
+      showAlert('Gagal membaca', `${e instanceof Error ? e.message : String(e)} Pastikan foto jelas, cahaya cukup, dan struk diratakan.`);
     } finally {
       setBusy(false);
     }
@@ -175,10 +176,10 @@ function ImageImport({ source }: { source: 'receipt' | 'ewallet' }) {
         };
         await createTransaction(input);
       }
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      haptic.success();
       router.back();
     } catch (e) {
-      Alert.alert('Gagal menyimpan', e instanceof Error ? e.message : String(e));
+      showAlert('Gagal menyimpan', e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };
@@ -255,7 +256,7 @@ function ImageImport({ source }: { source: 'receipt' | 'ewallet' }) {
           <MoneyField label="Total" value={amount} onChange={setAmount} />
           <View style={styles.dateRow}>
             <Text style={[type.body, { color: colors.text, flex: 1 }]}>Waktu</Text>
-            <DateTimePicker value={date} mode="datetime" display="compact" locale="id-ID" maximumDate={maxDate} onValueChange={(_, d) => setDate(d)} />
+            <DateTimeField value={date} maximumDate={maxDate} onChange={setDate} />
           </View>
           <OptionPills label="Dibayar dari" options={accounts.map((a) => ({ value: a.id, label: a.name, color: a.color }))} value={effAccount} onChange={setAccountId} />
           <OptionPills label="Kategori (saran otomatis)" options={expenseCats.map((c) => ({ value: c.id, label: c.name }))} value={effCategory} onChange={setCategoryId} />
@@ -334,7 +335,7 @@ function MutationImport() {
   const read = (source: string) => {
     const parsed = parseMutationText(source);
     if (parsed.length === 0) {
-      Alert.alert('Tidak ada transaksi terbaca', 'Pastikan setiap baris diawali tanggal (mis. 01/12/2026) dan memuat nominal seperti 500.000,00.');
+      showAlert('Tidak ada transaksi terbaca', 'Pastikan setiap baris diawali tanggal (mis. 01/12/2026) dan memuat nominal seperti 500.000,00.');
       return;
     }
     setOff({});
@@ -349,7 +350,6 @@ function MutationImport() {
     });
     if (res.canceled || !res.assets[0]) return;
     const asset = res.assets[0];
-    const file = new File(asset.uri);
     setBusy(true);
     try {
       let content: string;
@@ -371,14 +371,14 @@ function MutationImport() {
         if (!result.text.trim()) throw new Error('PDF tidak berisi teks (mungkin hasil scan gambar). Coba unduh ulang dari aplikasi bank.');
         content = result.text;
       } else {
-        content = await file.text();
+        content = await readPickedText(asset.uri);
       }
       setText(content.slice(0, 200_000));
       read(content);
     } catch (e) {
-      Alert.alert('Gagal membaca file', e instanceof Error ? e.message : String(e));
+      showAlert('Gagal membaca file', e instanceof Error ? e.message : String(e));
     } finally {
-      if (file.exists) file.delete(); // salinan sementara di cache
+      discardPicked(asset.uri); // salinan sementara
       setBusy(false);
     }
   };
@@ -387,10 +387,10 @@ function MutationImport() {
     setBusy(true);
     try {
       const n = await importTransactions(selected.map((p) => p.input));
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Alert.alert('Impor selesai', `${n} transaksi ditambahkan.`, [{ text: 'OK', onPress: () => router.back() }]);
+      haptic.success();
+      showAlert('Impor selesai', `${n} transaksi ditambahkan.`, [{ text: 'OK', onPress: () => router.back() }]);
     } catch (e) {
-      Alert.alert('Gagal mengimpor', e instanceof Error ? e.message : String(e));
+      showAlert('Gagal mengimpor', e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }

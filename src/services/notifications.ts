@@ -51,3 +51,5 @@ export async function syncBillReminders(bills: Bill[], enabled: boolean, now: Da
     });
   }
 }
+
+export const NOTIFICATIONS_SUPPORTED = true;

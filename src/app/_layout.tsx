@@ -8,13 +8,14 @@ import { observeBills } from '@/data/repositories';
 import { ensureSeeded } from '@/data/seed';
 import { loadSettings, useSettings } from '@/data/settings';
 import { setDatabase } from '@/db';
-import { openAppDatabase } from '@/db/expoSqlite';
+import { openDatabase } from '@/db/openDatabase';
 import { migrate } from '@/db/schema';
 import type { Bill } from '@/domain/types';
 import { useObservable } from '@/hooks/useObservable';
 import { useToday } from '@/hooks/useToday';
 import { LockGate } from '@/services/LockGate';
 import { configureNotifications, syncBillReminders } from '@/services/notifications';
+import { DialogHost } from '@/ui/DialogHost';
 import { colors, type } from '@/ui/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -24,7 +25,7 @@ type Boot = { state: 'loading' } | { state: 'ready' } | { state: 'error'; messag
 
 /** Urutan penting: buka DB → migrasi skema → data awal → pengaturan. */
 async function bootApp(): Promise<void> {
-  const database = await openAppDatabase();
+  const database = await openDatabase();
   await migrate(database);
   setDatabase(database);
   await ensureSeeded();
@@ -93,6 +94,7 @@ export default function RootLayout() {
         <Stack.Screen name="categories/index" />
         <Stack.Screen name="categories/form" options={{ presentation: 'modal' }} />
       </Stack>
+      <DialogHost />
     </LockGate>
   );
 }

@@ -1,9 +1,7 @@
-import DateTimePicker from '@react-native-community/datetimepicker';
-import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { createTransaction, deleteTransaction, getTransaction, updateTransaction, ValidationError } from '@/data/repositories';
@@ -11,10 +9,13 @@ import type { Transaction, TransactionType } from '@/domain/types';
 import { applyKey, digitsToAmount, type KeypadKey } from '@/features/transactions/amountInput';
 import { useLookup } from '@/features/transactions/useLookup';
 import { formatRupiah } from '@/lib/money';
-import { deleteReceiptImage, receiptUri } from '@/services/receipts';
+import { deleteReceiptImage, useReceiptUri } from '@/services/receipts';
+import { DateTimeField } from '@/ui/DateTimeField';
 import { HeaderAction, OptionPills, ScreenHeader } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
 import { colors, radius, spacing, type } from '@/ui/theme';
+import { showAlert } from '@/ui/dialog';
+import { haptic } from '@/lib/haptics';
 
 const TYPES: { id: TransactionType; label: string; color: string }[] = [
   { id: 'expense', label: 'Pengeluaran', color: colors.expense },
@@ -49,7 +50,7 @@ export default function AddTransactionScreen() {
     getTransaction(editId).then((tx) => {
       if (!alive) return;
       if (!tx) {
-        Alert.alert('Transaksi tidak ditemukan', 'Mungkin sudah dihapus.');
+        showAlert('Transaksi tidak ditemukan', 'Mungkin sudah dihapus.');
         router.back();
         return;
       }
@@ -94,12 +95,13 @@ export default function AddTransactionScreen() {
         ? pickedToAccountId
         : (accountOptions.find((a) => a.id !== accountId)?.id ?? null);
 
+  const receiptSrc = useReceiptUri(loaded?.receiptFile ?? null);
   const amount = digitsToAmount(digits);
   const meta = TYPES.find((t) => t.id === txType)!;
   const sign = txType === 'expense' ? '−' : txType === 'income' ? '+' : '';
 
   const onKey = (key: KeypadKey) => {
-    Haptics.selectionAsync();
+    haptic.tap();
     setDigits((d) => applyKey(d, key));
   };
 
@@ -110,18 +112,18 @@ export default function AddTransactionScreen() {
       const input = { type: txType, amount, accountId: accountId ?? '', toAccountId, categoryId, note, occurredAt: occurredAt.getTime() };
       if (editId) await updateTransaction(editId, input);
       else await createTransaction({ ...input, source: 'manual' });
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      haptic.success();
       router.back();
     } catch (e) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert(e instanceof ValidationError ? 'Periksa lagi' : 'Gagal menyimpan', e instanceof Error ? e.message : String(e));
+      haptic.error();
+      showAlert(e instanceof ValidationError ? 'Periksa lagi' : 'Gagal menyimpan', e instanceof Error ? e.message : String(e));
       setSaving(false);
     }
   };
 
   const onDelete = () => {
     if (!editId) return;
-    Alert.alert('Hapus transaksi?', 'Saldo akun akan dihitung ulang. Tindakan ini tidak bisa dibatalkan.', [
+    showAlert('Hapus transaksi?', 'Saldo akun akan dihitung ulang. Tindakan ini tidak bisa dibatalkan.', [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Hapus',
@@ -131,7 +133,7 @@ export default function AddTransactionScreen() {
             deleteReceiptImage(await deleteTransaction(editId));
             router.back();
           } catch (e) {
-            Alert.alert('Gagal menghapus', String(e));
+            showAlert('Gagal menghapus', String(e));
           }
         },
       },
@@ -208,15 +210,7 @@ export default function AddTransactionScreen() {
         <View style={styles.dateRow}>
           <Icon name="calendar" size={18} color={colors.textMuted} />
           <Text style={[type.body, { color: colors.text, flex: 1 }]}>Waktu</Text>
-          <DateTimePicker
-            value={occurredAt}
-            mode="datetime"
-            display="compact"
-            locale="id-ID"
-            maximumDate={maxDate}
-            onValueChange={(_, date) => setOccurredAt(date)}
-            accessibilityLabel="Tanggal dan jam transaksi"
-          />
+          <DateTimeField value={occurredAt} maximumDate={maxDate} onChange={setOccurredAt} accessibilityLabel="Tanggal dan jam transaksi" />
         </View>
 
         <View style={styles.noteBox}>
@@ -233,10 +227,10 @@ export default function AddTransactionScreen() {
           />
         </View>
 
-        {loaded?.receiptFile ? (
+        {receiptSrc ? (
           <View style={styles.block}>
             <Text style={styles.label}>Foto struk</Text>
-            <Image source={{ uri: receiptUri(loaded.receiptFile) }} style={styles.receipt} contentFit="cover" accessibilityLabel="Foto struk" />
+            <Image source={{ uri: receiptSrc }} style={styles.receipt} contentFit="cover" accessibilityLabel="Foto struk" />
           </View>
         ) : null}
       </ScrollView>

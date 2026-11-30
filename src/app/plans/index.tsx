@@ -1,7 +1,6 @@
-import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useMemo } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { depositGoal, observeBills, observeGoals, payBill } from '@/data/repositories';
 import type { Bill, Goal } from '@/domain/types';
@@ -16,6 +15,8 @@ import { promptRupiah } from '@/lib/prompt';
 import { Card, EmptyState, IconCircle, ProgressBar } from '@/ui/components';
 import { GroupTitle, HeaderAction, ScreenHeader } from '@/ui/form';
 import { colors, spacing, type } from '@/ui/theme';
+import { showAlert } from '@/ui/dialog';
+import { haptic } from '@/lib/haptics';
 
 const EMPTY_BILLS: Bill[] = [];
 const EMPTY_GOALS: Goal[] = [];
@@ -37,21 +38,21 @@ export default function PlansScreen() {
   const inactive = bills.filter((b) => !b.isActive);
 
   const onPay = (s: BillState) =>
-    Alert.alert(`Tandai ${s.bill.name} lunas?`, `Pengeluaran ${formatRupiah(s.bill.amount)} dari ${lookup.accounts.get(s.bill.accountId)?.name ?? 'akun'} akan dicatat hari ini.`, [
+    showAlert(`Tandai ${s.bill.name} lunas?`, `Pengeluaran ${formatRupiah(s.bill.amount)} dari ${lookup.accounts.get(s.bill.accountId)?.name ?? 'akun'} akan dicatat hari ini.`, [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Tandai lunas',
         onPress: () =>
           payBill(s.bill.id)
-            .then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success))
-            .catch((e) => Alert.alert('Gagal', String(e))),
+            .then(() => haptic.success())
+            .catch((e) => showAlert('Gagal', String(e))),
       },
     ]);
 
   const onDeposit = async (g: Goal, withdraw = false) => {
     const amount = await promptRupiah(withdraw ? `Tarik dari ${g.name}` : `Setor ke ${g.name}`, withdraw ? 'Nominal yang diambil dari target.' : 'Nominal yang disisihkan untuk target ini.');
     if (!amount) return;
-    depositGoal(g.id, withdraw ? -amount : amount).catch((e) => Alert.alert('Gagal', e instanceof Error ? e.message : String(e)));
+    depositGoal(g.id, withdraw ? -amount : amount).catch((e) => showAlert('Gagal', e instanceof Error ? e.message : String(e)));
   };
 
   return (

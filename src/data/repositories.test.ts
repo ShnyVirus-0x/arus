@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { setDatabase } from '@/db';
 import { migrate } from '@/db/schema';
-import { createTestDatabase } from '@/db/testDb';
+import { createTestDatabaseFor } from '@/db/testDb';
 import { computeBalances } from '@/features/accounts/balance';
 
 import {
@@ -27,7 +27,7 @@ const accountsNow = () => firstValueFrom(observeAccounts());
 const txsNow = () => firstValueFrom(observeAllTransactions());
 
 beforeAll(async () => {
-  const database = createTestDatabase();
+  const database = await createTestDatabaseFor();
   await migrate(database);
   setDatabase(database);
   await ensureSeeded();

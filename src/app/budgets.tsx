@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { observeBudgets, observeTransactionsBetween, removeBudget, setBudget } from '@/data/repositories';
@@ -16,6 +16,7 @@ import { promptRupiah } from '@/lib/prompt';
 import { Card, IconCircle, ProgressBar } from '@/ui/components';
 import { GroupTitle, ScreenHeader } from '@/ui/form';
 import { colors, spacing, type } from '@/ui/theme';
+import { showActionSheet, showAlert } from '@/ui/dialog';
 
 const EMPTY_TX: Transaction[] = [];
 const EMPTY_B: Budget[] = [];
@@ -47,10 +48,10 @@ export default function BudgetsScreen() {
     const run = async () => {
       const amount = await promptRupiah(`Anggaran ${name}`, `Batas per periode gajian (mulai tgl ${payday}).`, current ? groupThousands(current) : '');
       if (amount === null) return;
-      await setBudget(categoryId, amount).catch((e) => Alert.alert('Gagal menyimpan', e instanceof Error ? e.message : String(e)));
+      await setBudget(categoryId, amount).catch((e) => showAlert('Gagal menyimpan', e instanceof Error ? e.message : String(e)));
     };
     if (!current) return run();
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       { title: name, options: ['Ubah anggaran', 'Hapus anggaran', 'Batal'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
       (i) => {
         if (i === 0) run();

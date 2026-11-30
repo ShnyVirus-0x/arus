@@ -34,6 +34,19 @@ Aplikasi pencatat keuangan pribadi untuk iPhone. **Semua data tersimpan lokal di
 - `recognizeText(uri)` — OCR dengan **Apple Vision** (bahasa id-ID/en-US, koreksi bahasa dimatikan agar angka tidak "dibetulkan").
 - `extractPdfText(uri, password?)` — teks PDF per baris dengan **PDFKit**, mendukung PDF terkunci.
 
+## Memasang di iPhone sebagai web app (PWA) — gratis, tanpa komputer
+
+1. Buka **https://shnyvirus-0x.github.io/arus/** di **Safari** iPhone.
+2. Ketuk **Bagikan** → **Tambahkan ke Layar Utama** → **Tambah**.
+3. Buka **Arus** dari ikon di Layar Utama (bukan dari Safari), karena data web app di Layar Utama terpisah dari Safari.
+
+- Data tersimpan di HP (SQLite WebAssembly di IndexedDB), tidak dikirim ke server mana pun. Situs hanya menyajikan file aplikasi.
+- Bisa dipakai offline setelah dibuka sekali. Versi baru terpasang otomatis saat aplikasi dibuka dengan internet.
+- **Buat cadangan terenkripsi secara rutin** (Lainnya → Buat cadangan → simpan ke iCloud Drive). Menghapus ikon Arus dari Layar Utama juga menghapus datanya.
+- Perbedaan dengan versi iOS native: tidak ada notifikasi tagihan (iOS tidak mengizinkan web app menjadwalkan notifikasi; tagihan terdekat tampil di Beranda), OCR struk memakai Tesseract (lebih lambat dan kurang akurat daripada Apple Vision), dan kunci memakai Face ID lewat passkey Safari.
+
+Pengembangan web lokal: `npm run web`. Build produksi: `npm run build:web` (hasil di `dist/`).
+
 ## Memasang di iPhone (gratis, lewat SideStore)
 
 Tanpa Apple Developer berbayar. SideStore menandatangani aplikasi dengan **Apple ID biasa** dan memperpanjangnya otomatis setiap 7 hari langsung dari iPhone.
@@ -64,7 +77,9 @@ Aplikasi memakai modul native sendiri (OCR & PDF), jadi **tidak bisa dibuka di E
 ## Perintah
 
 ```bash
-npm test            # 113 test: logika bisnis, parser, enkripsi cadangan, + integrasi database & migrasi
+npm test            # 117 test (mesin iOS)
+npm run test:web    # test yang sama di mesin PWA (sql.js)
+# (test mencakup logika bisnis, parser, enkripsi cadangan, integrasi database & migrasi)
 npm run typecheck   # TypeScript strict
 npm run lint        # ESLint (aturan React Hooks & React Compiler)
 ```

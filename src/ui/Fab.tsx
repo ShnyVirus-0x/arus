@@ -1,9 +1,9 @@
-import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet } from 'react-native';
 
 import { Icon } from './Icon';
 import { colors } from './theme';
+import { haptic } from '@/lib/haptics';
 
 /** Tombol tambah transaksi yang selalu terjangkau ibu jari. */
 export function AddTransactionFab() {
@@ -12,7 +12,7 @@ export function AddTransactionFab() {
       accessibilityRole="button"
       accessibilityLabel="Tambah transaksi"
       onPress={() => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        haptic.light();
         router.push('/add');
       }}
       style={({ pressed }) => [styles.fab, pressed && { backgroundColor: colors.primaryPressed }]}>

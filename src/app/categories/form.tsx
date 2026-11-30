@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { createCategory, setCategoryArchived, updateCategory, ValidationError } from '@/data/repositories';
 import type { Category, CategoryType } from '@/domain/types';
@@ -8,6 +8,7 @@ import { useLookup } from '@/features/transactions/useLookup';
 import { IconCircle } from '@/ui/components';
 import { ColorPicker, Field, IconPicker, PrimaryButton, ScreenHeader } from '@/ui/form';
 import { colors, spacing, type } from '@/ui/theme';
+import { showAlert } from '@/ui/dialog';
 
 export default function CategoryFormScreen() {
   const { id, type: typeParam } = useLocalSearchParams<{ id?: string; type?: string }>();
@@ -29,7 +30,7 @@ function Form({ existing, type: newType }: { existing: Category | null; type: Ca
       await fn();
       router.back();
     } catch (e) {
-      Alert.alert(e instanceof ValidationError ? 'Periksa lagi' : 'Gagal menyimpan', e instanceof Error ? e.message : String(e));
+      showAlert(e instanceof ValidationError ? 'Periksa lagi' : 'Gagal menyimpan', e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };

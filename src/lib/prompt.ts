@@ -1,12 +1,12 @@
-import { Alert } from 'react-native';
+import { showPrompt } from '@/ui/dialog';
 
 /**
- * Meminta angka rupiah lewat dialog bawaan iOS (Alert.prompt, khusus iOS).
- * Menerima "1.500.000", "1500000", atau "Rp 1.500.000". Resolve null bila dibatalkan.
+ * Meminta angka rupiah. Menerima "1.500.000", "1500000", atau "Rp 1.500.000".
+ * Resolve null bila dibatalkan. Bekerja di iOS (Alert.prompt) dan web (DialogHost).
  */
 export function promptRupiah(title: string, message: string, initial = ''): Promise<number | null> {
   return new Promise((resolve) => {
-    Alert.prompt(
+    showPrompt(
       title,
       message,
       [
@@ -22,16 +22,15 @@ export function promptRupiah(title: string, message: string, initial = ''): Prom
           },
         },
       ],
-      'plain-text',
+      'number',
       initial,
-      'numbers-and-punctuation',
     );
   });
 }
 
 export function promptText(title: string, message: string, initial = ''): Promise<string | null> {
   return new Promise((resolve) => {
-    Alert.prompt(
+    showPrompt(
       title,
       message,
       [
@@ -44,10 +43,10 @@ export function promptText(title: string, message: string, initial = ''): Promis
   });
 }
 
-/** Input password tersembunyi (secure-text). Tidak di-trim: spasi adalah bagian password. */
+/** Input password tersembunyi. Tidak di-trim: spasi adalah bagian password. */
 export function promptPassword(title: string, message: string, confirmLabel = 'Lanjut'): Promise<string | null> {
   return new Promise((resolve) => {
-    Alert.prompt(
+    showPrompt(
       title,
       message,
       [

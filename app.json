@@ -8,7 +8,8 @@
     "scheme": "arus",
     "userInterfaceStyle": "light",
     "platforms": [
-      "ios"
+      "ios",
+      "web"
     ],
     "ios": {
       "icon": "./assets/expo.icon",
@@ -62,7 +63,17 @@
     ],
     "experiments": {
       "typedRoutes": true,
-      "reactCompiler": true
+      "reactCompiler": true,
+      "baseUrl": "/arus"
+    },
+    "web": {
+      "output": "static",
+      "bundler": "metro",
+      "favicon": "./assets/images/favicon.png",
+      "name": "Arus",
+      "shortName": "Arus",
+      "themeColor": "#F4F5F7",
+      "backgroundColor": "#F4F5F7"
     }
   }
 }
