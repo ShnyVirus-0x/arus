@@ -2,7 +2,6 @@ name: CI
 
 on:
   push:
-    branches: [master, main]
   pull_request:
   workflow_dispatch:
 
@@ -49,8 +48,16 @@ jobs:
       - run: npm ci
 
       # Membuat folder ios/ dari app.json + config plugin, lalu pod install.
+      # `expo prebuild` tetap keluar dengan kode 0 walau `pod install` gagal,
+      # jadi keberadaan workspace dicek eksplisit agar kegagalan tidak tersembunyi.
       - name: Prebuild
-        run: npx expo prebuild --platform ios --clean
+        run: |
+          npx expo prebuild --platform ios --clean
+          if [ ! -f ios/Arus.xcworkspace/contents.xcworkspacedata ] || [ ! -f ios/Podfile.lock ]; then
+            echo "::error::pod install gagal; lihat log langkah ini."
+            exit 1
+          fi
+          grep -E "^  - (WatermelonDB|simdjson|ArusNative) " ios/Podfile.lock
         env:
           CI: 1
 

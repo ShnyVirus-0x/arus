@@ -21,7 +21,8 @@ Aplikasi pencatat keuangan pribadi untuk iPhone. **Semua data tersimpan lokal di
 
 ## Batasan yang perlu diketahui
 
-- **Build native diverifikasi oleh CI**, bukan di iPhone fisik. Workflow `.github/workflows/ci.yml` meng-compile aplikasi untuk simulator iOS di runner macOS dan menjalankannya 30 detik (screenshot + log diunggah sebagai artifact). Plugin Expo WatermelonDB resminya diuji sampai SDK 50; CI inilah yang membuktikannya di SDK 58.
+- **Build native diverifikasi oleh CI**, bukan di iPhone fisik. Workflow `.github/workflows/ci.yml` meng-compile aplikasi untuk simulator iOS di runner macOS dan menjalankannya 30 detik (screenshot + log diunggah sebagai artifact).
+- WatermelonDB ditautkan oleh **autolinking Expo** (tanpa plugin pihak ketiga). Plugin `@morrowdigital/watermelondb-expo-plugin` sengaja tidak dipakai: di SDK 58 plugin itu menduplikasi pod `simdjson` sehingga `pod install` gagal.
 - **Mutasi Mandiri:** PDF (termasuk berpassword) dibaca langsung dengan PDFKit, tetapi parser **belum diverifikasi dengan file mutasi Mandiri asli**. Selalu periksa pratinjau sebelum impor.
 - Cadangan dienkripsi AES-256-GCM dengan password (kunci dari scrypt). **Lupa password = cadangan tidak bisa dibuka.** File CSV tidak terenkripsi. Foto struk tidak ikut di file cadangan (tercadang lewat cadangan iCloud iPhone).
 - iOS tidak mengizinkan aplikasi membaca notifikasi/SMS aplikasi lain, jadi pencatatan otomatis penuh dari DANA/OVO/Mandiri tidak mungkin.
@@ -93,7 +94,7 @@ Keputusan penting:
 - **Uang selalu bilangan bulat rupiah**, tidak pernah float, supaya tidak ada error pembulatan.
 - **Saldo tidak disimpan**, tetapi dihitung dari saldo awal + transaksi, sehingga tidak bisa melenceng dari riwayatnya.
 - **Periode tidak disimpan**, tetapi dihitung dari tanggal hari ini + tanggal gajian. `useToday` memperbarui tanggal saat lewat tengah malam atau saat aplikasi dibuka lagi, sehingga periode dan "sisa hari" ikut berganti otomatis.
-- **Database terisolasi di `src/data` + `src/db`.** Plugin Expo untuk WatermelonDB resminya diuji sampai SDK 50. Jika build gagal di SDK ini, cukup ganti dua folder itu (mis. ke `expo-sqlite` + Drizzle) tanpa menyentuh layar dan logika.
+- **Database terisolasi di `src/data` + `src/db`.** Jika WatermelonDB kelak bermasalah, cukup ganti dua folder itu (mis. ke `expo-sqlite` + Drizzle) tanpa menyentuh layar dan logika.
 
 ## Mengubah skema database
 

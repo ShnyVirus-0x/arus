@@ -28,7 +28,6 @@
           "imageWidth": 76
         }
       ],
-      "@morrowdigital/watermelondb-expo-plugin",
       [
         "expo-build-properties",
         {
