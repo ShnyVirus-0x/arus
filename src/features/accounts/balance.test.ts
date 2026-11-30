@@ -2,12 +2,12 @@ import type { Account, Transaction } from '@/domain/types';
 import { computeBalances, computeCashflow, spentByCategory, totalBalance } from './balance';
 
 const account = (id: string, initialBalance = 0): Account => ({
-  id, name: id, kind: 'bank', initialBalance, color: '#000', isHiddenOnHome: false, sortOrder: 0,
+  id, name: id, kind: 'bank', initialBalance, color: '#000', isHiddenOnHome: false, sortOrder: 0, isArchived: false,
 });
 
 const tx = (p: Partial<Transaction>): Transaction => ({
   id: Math.random().toString(36), type: 'expense', amount: 0, accountId: 'mandiri',
-  toAccountId: null, categoryId: 'food', note: '', occurredAt: 0, source: 'manual', ...p,
+  toAccountId: null, categoryId: 'food', note: '', occurredAt: 0, source: 'manual', externalRef: null, receiptFile: null, ...p,
 });
 
 describe('computeBalances', () => {

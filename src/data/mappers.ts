@@ -1,5 +1,5 @@
-import type { Account, Budget, Category, Transaction } from '@/domain/types';
-import type { AccountModel, BudgetModel, CategoryModel, TransactionModel } from '@/db/models';
+import type { Account, Bill, Budget, Category, Goal, Transaction } from '@/domain/types';
+import type { AccountModel, BillModel, BudgetModel, CategoryModel, GoalModel, TransactionModel } from '@/db/models';
 
 /** Model DB → objek domain biasa (immutable, aman dipakai di UI dan logika). */
 
@@ -11,6 +11,7 @@ export const toAccount = (m: AccountModel): Account => ({
   color: m.color,
   isHiddenOnHome: m.isHiddenOnHome,
   sortOrder: m.sortOrder,
+  isArchived: m.archivedAt != null,
 });
 
 export const toCategory = (m: CategoryModel): Category => ({
@@ -20,6 +21,7 @@ export const toCategory = (m: CategoryModel): Category => ({
   icon: m.icon,
   color: m.color,
   sortOrder: m.sortOrder,
+  isArchived: m.archivedAt != null,
 });
 
 export const toTransaction = (m: TransactionModel): Transaction => ({
@@ -32,10 +34,32 @@ export const toTransaction = (m: TransactionModel): Transaction => ({
   note: m.note ?? '',
   occurredAt: m.occurredAt,
   source: m.source,
+  externalRef: m.externalRef ?? null,
+  receiptFile: m.receiptFile ?? null,
 });
 
 export const toBudget = (m: BudgetModel): Budget => ({
   id: m.id,
   categoryId: m.categoryId ?? null,
   amount: m.amount,
+});
+
+export const toBill = (m: BillModel): Bill => ({
+  id: m.id,
+  name: m.name,
+  amount: m.amount,
+  dueDay: m.dueDay,
+  accountId: m.accountId,
+  categoryId: m.categoryId,
+  isActive: m.isActive,
+  lastPaidMonth: m.lastPaidMonth ?? null,
+});
+
+export const toGoal = (m: GoalModel): Goal => ({
+  id: m.id,
+  name: m.name,
+  target: m.targetAmount,
+  saved: m.savedAmount,
+  deadline: m.deadline ?? null,
+  color: m.color,
 });

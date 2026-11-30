@@ -1,14 +1,20 @@
-import { schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
+import { addColumns, createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
+
+import { billColumns, goalColumns, receiptFileColumn } from './schema';
 
 /**
- * Riwayat migrasi skema. Versi 1 adalah skema awal, jadi belum ada langkah.
- *
- * Contoh menambah kolom di versi 2 (sekaligus naikkan schema.version ke 2):
- *
- *   { toVersion: 2, steps: [addColumns({ table: 'transactions', columns: [
- *     { name: 'receipt_file', type: 'string', isOptional: true },
- *   ] })] }
+ * Riwayat migrasi skema. JANGAN mengubah langkah yang sudah dirilis; selalu tambah versi baru.
  */
 export const migrations = schemaMigrations({
-  migrations: [],
+  migrations: [
+    {
+      // v2: tagihan berulang, target tabungan, lampiran foto struk.
+      toVersion: 2,
+      steps: [
+        createTable({ name: 'bills', columns: billColumns }),
+        createTable({ name: 'goals', columns: goalColumns }),
+        addColumns({ table: 'transactions', columns: [receiptFileColumn] }),
+      ],
+    },
+  ],
 });

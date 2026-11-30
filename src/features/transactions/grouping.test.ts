@@ -2,11 +2,11 @@ import type { Account, Category, Transaction } from '@/domain/types';
 import { filterTransactions, groupByDay, type TransactionLookup } from './grouping';
 
 const accounts: Account[] = [
-  { id: 'mandiri', name: 'Mandiri', kind: 'bank', initialBalance: 0, color: '#000', isHiddenOnHome: false, sortOrder: 0 },
-  { id: 'dana', name: 'DANA', kind: 'ewallet', initialBalance: 0, color: '#000', isHiddenOnHome: false, sortOrder: 1 },
+  { id: 'mandiri', name: 'Mandiri', kind: 'bank', initialBalance: 0, color: '#000', isHiddenOnHome: false, sortOrder: 0, isArchived: false },
+  { id: 'dana', name: 'DANA', kind: 'ewallet', initialBalance: 0, color: '#000', isHiddenOnHome: false, sortOrder: 1, isArchived: false },
 ];
 const categories: Category[] = [
-  { id: 'food', name: 'Makanan', type: 'expense', icon: 'fork.knife', color: '#000', sortOrder: 0 },
+  { id: 'food', name: 'Makanan', type: 'expense', icon: 'fork.knife', color: '#000', sortOrder: 0, isArchived: false },
 ];
 const lookup: TransactionLookup = {
   accounts: new Map(accounts.map((a) => [a.id, a])),
@@ -15,7 +15,7 @@ const lookup: TransactionLookup = {
 
 const tx = (p: Partial<Transaction>): Transaction => ({
   id: Math.random().toString(36), type: 'expense', amount: 10_000, accountId: 'mandiri',
-  toAccountId: null, categoryId: 'food', note: '', occurredAt: 0, source: 'manual', ...p,
+  toAccountId: null, categoryId: 'food', note: '', occurredAt: 0, source: 'manual', externalRef: null, receiptFile: null, ...p,
 });
 
 const now = new Date(2026, 11, 12, 15);

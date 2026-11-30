@@ -138,3 +138,79 @@ describe('anggaran', () => {
     expect(budgets).toEqual([expect.objectContaining({ categoryId: null, amount: 5_500_000 })]);
   });
 });
+
+describe('fase 2: edit, impor, tagihan, target, arsip, cadangan', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const repo = require('./repositories') as typeof import('./repositories');
+
+  const ids = async () => {
+    const accounts = await accountsNow();
+    const categories = await firstValueFrom(observeCategories());
+    return {
+      mandiri: accounts.find((a) => a.name === 'Mandiri')!,
+      dana: accounts.find((a) => a.name === 'DANA')!,
+      food: categories.find((c) => c.name === 'Makanan')!,
+      bills: categories.find((c) => c.name === 'Tagihan')!,
+    };
+  };
+
+  it('updateTransaction mengubah field tanpa mengubah sumber/ref', async () => {
+    const { mandiri, food } = await ids();
+    const id = await repo.createTransaction({ type: 'expense', amount: 10_000, accountId: mandiri.id, categoryId: food.id, occurredAt: 1, source: 'mutation', externalRef: 'mut:x#1' });
+    await repo.updateTransaction(id, { type: 'expense', amount: 12_500, accountId: mandiri.id, categoryId: food.id, note: 'Koreksi', occurredAt: 2 });
+    expect(await repo.getTransaction(id)).toMatchObject({ amount: 12_500, note: 'Koreksi', occurredAt: 2, source: 'mutation', externalRef: 'mut:x#1' });
+    expect(await repo.getTransaction('tidak-ada')).toBeNull();
+  });
+
+  it('importTransactions: batch atomik, validasi gagal = tidak ada yang tersimpan', async () => {
+    const { mandiri, food } = await ids();
+    const before = (await txsNow()).length;
+    const good = { type: 'expense' as const, amount: 5_000, accountId: mandiri.id, categoryId: food.id, occurredAt: 3, externalRef: 'mut:y#1' };
+    await expect(repo.importTransactions([good, { ...good, amount: 0 }])).rejects.toThrow(ValidationError);
+    expect(await txsNow()).toHaveLength(before);
+    expect(await repo.importTransactions([good, { ...good, externalRef: 'mut:y#2' }])).toBe(2);
+    expect((await txsNow()).filter((t) => t.source === 'mutation' && t.externalRef?.startsWith('mut:y'))).toHaveLength(2);
+  });
+
+  it('payBill mencatat pengeluaran + menandai lunas dalam satu batch', async () => {
+    const { mandiri, bills } = await ids();
+    const billId = await repo.saveBill(null, { name: 'Internet rumah', amount: 385_000, dueDay: 15, accountId: mandiri.id, categoryId: bills.id, isActive: true });
+    await repo.payBill(billId, new Date(2026, 11, 14, 9));
+    const [bill] = (await firstValueFrom(repo.observeBills())).filter((b) => b.id === billId);
+    expect(bill.lastPaidMonth).toBe('2026-12');
+    const paid = (await txsNow()).find((t) => t.externalRef === `bill:${billId}:2026-12`);
+    expect(paid).toMatchObject({ amount: 385_000, type: 'expense', note: 'Internet rumah' });
+    await expect(repo.saveBill(null, { name: 'X', amount: 1000, dueDay: 32, accountId: mandiri.id, categoryId: bills.id, isActive: true })).rejects.toThrow('1–31');
+  });
+
+  it('target: setor, tarik, dan tolak saldo negatif', async () => {
+    const id = await repo.saveGoal(null, { name: 'Dana darurat', target: 18_000_000, deadline: null, color: '#0F7B53' });
+    await repo.depositGoal(id, 7_500_000);
+    await repo.depositGoal(id, -500_000);
+    await expect(repo.depositGoal(id, -10_000_000)).rejects.toThrow('melebihi');
+    expect((await firstValueFrom(repo.observeGoals())).find((g) => g.id === id)).toMatchObject({ saved: 7_000_000 });
+  });
+
+  it('arsip akun & kategori: tetap ada di lookup dengan flag isArchived', async () => {
+    const id = await repo.createAccount({ name: 'Bank lama', kind: 'bank', color: '#000', isHiddenOnHome: false, initialBalance: 0 });
+    await repo.setAccountArchived(id, true);
+    expect((await accountsNow()).find((a) => a.id === id)?.isArchived).toBe(true);
+    const cat = await repo.createCategory({ name: 'Kos', type: 'expense', icon: 'house.fill', color: '#000' });
+    await repo.setCategoryArchived(cat, true);
+    expect((await firstValueFrom(observeCategories())).find((c) => c.id === cat)?.isArchived).toBe(true);
+  });
+
+  it('cadangan → pulihkan menghasilkan data identik (id & relasi utuh)', async () => {
+    const snapshot = await repo.exportAllData();
+    expect(snapshot.transactions.length).toBeGreaterThan(0);
+    const { mandiri, food } = await ids();
+    await repo.createTransaction({ type: 'expense', amount: 99_999, accountId: mandiri.id, categoryId: food.id, occurredAt: 4 });
+    await repo.restoreAllData(snapshot);
+    const after = await repo.exportAllData();
+    const byId = <T extends { id: string }>(xs: T[]) => [...xs].sort((a, b) => a.id.localeCompare(b.id));
+    expect(byId(after.transactions)).toEqual(byId(snapshot.transactions));
+    expect(byId(after.accounts)).toEqual(byId(snapshot.accounts));
+    expect(byId(after.bills)).toEqual(byId(snapshot.bills));
+    expect((await txsNow()).some((t) => t.amount === 99_999)).toBe(false);
+  });
+});
