@@ -43,3 +43,18 @@ export function promptText(title: string, message: string, initial = ''): Promis
     );
   });
 }
+
+/** Input password tersembunyi (secure-text). Tidak di-trim: spasi adalah bagian password. */
+export function promptPassword(title: string, message: string, confirmLabel = 'Lanjut'): Promise<string | null> {
+  return new Promise((resolve) => {
+    Alert.prompt(
+      title,
+      message,
+      [
+        { text: 'Batal', style: 'cancel', onPress: () => resolve(null) },
+        { text: confirmLabel, onPress: (value?: string) => resolve(value ?? '') },
+      ],
+      'secure-text',
+    );
+  });
+}

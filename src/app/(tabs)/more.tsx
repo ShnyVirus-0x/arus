@@ -10,8 +10,9 @@ import { getPayPeriod } from '@/features/budget/period';
 import { useLookup } from '@/features/transactions/useLookup';
 import { useObservable } from '@/hooks/useObservable';
 import { useToday } from '@/hooks/useToday';
-import { promptRupiah, promptText } from '@/lib/prompt';
-import { applyBackup, exportBackup, exportCsv, pickBackup } from '@/services/backupFiles';
+import { promptPassword, promptRupiah, promptText } from '@/lib/prompt';
+import { MIN_PASSWORD_LENGTH, validatePassword } from '@/features/backup/encryption';
+import { applyBackup, decryptPickedBackup, exportBackup, exportCsv, pickBackup } from '@/services/backupFiles';
 import { canUseBiometrics } from '@/services/LockGate';
 import { requestNotificationPermission } from '@/services/notifications';
 import { Card } from '@/ui/components';
@@ -70,21 +71,42 @@ export default function MoreScreen() {
     }
   };
 
+  const onBackup = () =>
+    guarded(async () => {
+      const password = await promptPassword('Password cadangan', `Minimal ${MIN_PASSWORD_LENGTH} karakter. File hanya bisa dibuka dengan password ini — jika lupa, cadangan TIDAK bisa dipulihkan.`);
+      if (password === null) return;
+      const problem = validatePassword(password);
+      if (problem) return Alert.alert('Password terlalu pendek', problem);
+      const again = await promptPassword('Ulangi password', 'Ketik sekali lagi untuk memastikan.');
+      if (again === null) return;
+      if (again !== password) return Alert.alert('Password tidak sama', 'Silakan ulangi.');
+      await exportBackup(settings, password);
+    });
+
   const onRestore = () =>
     guarded(async () => {
-      const backup = await pickBackup();
-      if (!backup) return;
+      const picked = await pickBackup();
+      if (!picked) return;
+      let backup;
+      if (picked.kind === 'encrypted') {
+        const password = await promptPassword('Buka cadangan', 'Masukkan password cadangan.', 'Buka');
+        if (password === null) return;
+        backup = await decryptPickedBackup(picked.text, password);
+      } else {
+        backup = picked.backup;
+      }
+      const chosen = backup;
       await new Promise<void>((resolve) =>
         Alert.alert(
           'Pulihkan cadangan?',
-          `Cadangan ${backup.exportedAt.slice(0, 10)} berisi ${backup.transactions.length} transaksi. SEMUA data saat ini akan diganti.`,
+          `Cadangan ${chosen.exportedAt.slice(0, 10)} berisi ${chosen.transactions.length} transaksi. SEMUA data saat ini akan diganti.`,
           [
             { text: 'Batal', style: 'cancel', onPress: () => resolve() },
             {
               text: 'Ganti data',
               style: 'destructive',
               onPress: () =>
-                applyBackup(backup)
+                applyBackup(chosen)
                   .then(() => Alert.alert('Berhasil', 'Data dipulihkan.'))
                   .catch(fail)
                   .finally(resolve),
@@ -140,11 +162,11 @@ export default function MoreScreen() {
 
       <Group title="Data & cadangan">
         <ListRow icon="square.and.arrow.up" color={colors.income} title="Ekspor CSV" subtitle={`${allTx.length} transaksi · untuk Excel/Numbers`} onPress={() => guarded(() => exportCsv(allTx, lookup))} />
-        <ListRow divider icon="arrow.clockwise" color="#075985" title="Buat cadangan" subtitle="File JSON, simpan ke iCloud Drive / Files" onPress={() => guarded(() => exportBackup(settings))} />
+        <ListRow divider icon="arrow.clockwise" color="#075985" title="Buat cadangan terenkripsi" subtitle={busy ? 'Mengenkripsi…' : 'AES-256 + password · simpan ke iCloud Drive / Files'} onPress={onBackup} />
         <ListRow divider icon="square.and.arrow.down" color={colors.danger} title="Pulihkan dari cadangan" subtitle="Mengganti seluruh data" onPress={onRestore} />
       </Group>
       <Text style={[type.caption, { color: colors.textMuted }]}>
-        File cadangan TIDAK terenkripsi dan berisi seluruh data keuangan Anda; simpan di tempat pribadi. Foto struk tidak ikut dalam file ini (tercadang lewat cadangan iCloud iPhone).
+        Cadangan dienkripsi dengan password Anda; tanpa password file tidak bisa dibaca siapa pun, termasuk Anda. File CSV TIDAK terenkripsi. Foto struk tidak ikut dalam cadangan (tercadang lewat cadangan iCloud iPhone).
       </Text>
 
       <Group title="Profil">
