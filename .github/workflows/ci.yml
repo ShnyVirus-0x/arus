@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -31,14 +31,17 @@ jobs:
       - run: npm run lint
       - run: npm test -- --ci
 
+  # Build iOS memakai runner macOS (repo private: menit dihitung 10x), jadi hanya
+  # dijalankan untuk master atau manual lewat tombol "Run workflow".
   ios:
     name: Build iOS (simulator) + smoke test
     needs: checks
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -80,16 +83,17 @@ jobs:
       # dan database berhasil dibuat saat start: aplikasi harus tetap hidup.
       - name: Smoke test in simulator
         run: |
+          BUNDLE_ID=$(node -p "require('./app.json').expo.ios.bundleIdentifier")
           DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9]+[^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
           echo "Simulator: $DEVICE"
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
           xcrun simctl install "$DEVICE" build/Build/Products/Release-iphonesimulator/Arus.app
-          xcrun simctl launch "$DEVICE" com.example.arus
+          xcrun simctl launch "$DEVICE" "$BUNDLE_ID"
           sleep 30
           xcrun simctl io "$DEVICE" screenshot smoke.png
           xcrun simctl spawn "$DEVICE" log show --last 3m --style compact --predicate 'process == "Arus"' > app.log || true
-          if ! xcrun simctl spawn "$DEVICE" launchctl list | grep -q "com.example.arus"; then
+          if ! xcrun simctl spawn "$DEVICE" launchctl list | grep -qF "$BUNDLE_ID"; then
             echo "::error::Aplikasi crash saat dibuka. Lihat app.log di artifact."
             grep -iE "fatal|exception|crash" app.log | tail -40 || true
             exit 1
@@ -100,7 +104,7 @@ jobs:
           fi
           echo "Aplikasi berjalan normal setelah 30 detik."
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ios-smoke-test
