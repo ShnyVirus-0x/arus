@@ -1,21 +1,36 @@
-import { Database } from '@nozbe/watermelondb';
-import SQLiteAdapter from '@nozbe/watermelondb/adapters/sqlite';
+import { filter, from, map, startWith, Subject, switchMap, type Observable } from 'rxjs';
 
-import { migrations } from './migrations';
-import { modelClasses } from './models';
-import { schema } from './schema';
+import type { SqlDatabase } from './types';
 
-const adapter = new SQLiteAdapter({
-  schema,
-  migrations,
-  dbName: 'arus',
-  // JSI: query sinkron langsung ke SQLite tanpa jembatan async, jauh lebih cepat di iOS.
-  jsi: true,
-  onSetUpError: (error) => {
-    // Gagal membuka/migrasi database. Jangan hapus data otomatis: data keuangan
-    // lebih berharga daripada aplikasi yang langsung jalan. Tampilkan error ke pengguna.
-    console.error('[db] setup gagal', error);
-  },
-});
+export type Table = 'accounts' | 'categories' | 'transactions' | 'budgets' | 'bills' | 'goals' | 'kv';
 
-export const database = new Database({ adapter, modelClasses });
+let current: SqlDatabase | null = null;
+
+/** Dipasang sekali saat startup (aplikasi) atau di beforeAll (test). */
+export function setDatabase(db: SqlDatabase): void {
+  current = db;
+}
+
+export function db(): SqlDatabase {
+  if (!current) throw new Error('Database belum dibuka. Panggil setDatabase() saat startup.');
+  return current;
+}
+
+// ---------- reaktivitas ----------
+// Semua penulisan melewati repository, yang memanggil notify(). Query "live" dijalankan
+// ulang hanya bila tabel yang dibacanya berubah.
+const changes = new Subject<ReadonlySet<Table>>();
+
+export function notify(...tables: Table[]): void {
+  changes.next(new Set(tables));
+}
+
+export function live<T>(tables: Table[], load: () => Promise<T>): Observable<T> {
+  return changes.pipe(
+    filter((changed) => tables.some((t) => changed.has(t))),
+    map(() => undefined),
+    startWith(undefined),
+    // switchMap: bila data berubah lagi sebelum query lama selesai, hasil lama dibuang.
+    switchMap(() => from(load())),
+  );
+}

@@ -2,7 +2,7 @@
 
 Aplikasi pencatat keuangan pribadi untuk iPhone. **Semua data tersimpan lokal di HP**, tanpa server.
 
-- **Stack:** Expo SDK 58 · React Native 0.88 · TypeScript (strict) · Expo Router · WatermelonDB (SQLite)
+- **Stack:** Expo SDK 58 · React Native 0.88 · TypeScript (strict) · Expo Router · expo-sqlite
 - **Periode anggaran mengikuti tanggal gajian** (bawaan tanggal 25) dan berganti otomatis.
 
 ## Fitur
@@ -22,7 +22,7 @@ Aplikasi pencatat keuangan pribadi untuk iPhone. **Semua data tersimpan lokal di
 ## Batasan yang perlu diketahui
 
 - **Build native diverifikasi oleh CI**, bukan di iPhone fisik. Workflow `.github/workflows/ci.yml` meng-compile aplikasi untuk simulator iOS di runner macOS dan menjalankannya 30 detik (screenshot + log diunggah sebagai artifact).
-- WatermelonDB ditautkan oleh **autolinking Expo** (tanpa plugin pihak ketiga). Plugin `@morrowdigital/watermelondb-expo-plugin` sengaja tidak dipakai: di SDK 58 plugin itu menduplikasi pod `simdjson` sehingga `pod install` gagal.
+- Database memakai **expo-sqlite** (modul resmi Expo). WatermelonDB sempat dipakai, tetapi versi terakhirnya (0.28) tidak bisa di-compile di React Native 0.88 karena masih bergantung pada bridge lama yang sudah dihapus — ini terdeteksi oleh CI.
 - **Mutasi Mandiri:** PDF (termasuk berpassword) dibaca langsung dengan PDFKit, tetapi parser **belum diverifikasi dengan file mutasi Mandiri asli**. Selalu periksa pratinjau sebelum impor.
 - Cadangan dienkripsi AES-256-GCM dengan password (kunci dari scrypt). **Lupa password = cadangan tidak bisa dibuka.** File CSV tidak terenkripsi. Foto struk tidak ikut di file cadangan (tercadang lewat cadangan iCloud iPhone).
 - iOS tidak mengizinkan aplikasi membaca notifikasi/SMS aplikasi lain, jadi pencatatan otomatis penuh dari DANA/OVO/Mandiri tidak mungkin.
@@ -36,7 +36,7 @@ Aplikasi pencatat keuangan pribadi untuk iPhone. **Semua data tersimpan lokal di
 
 ## Menjalankan
 
-WatermelonDB memakai modul native, jadi aplikasi **tidak bisa dibuka di Expo Go**. Dibutuhkan *development build*.
+Aplikasi memakai modul native sendiri (OCR & PDF), jadi **tidak bisa dibuka di Expo Go**. Dibutuhkan *development build*.
 
 ### Tanpa Mac (EAS Build di cloud)
 
@@ -68,7 +68,7 @@ Sebelum build pertama, ganti `ios.bundleIdentifier` di `app.json` (saat ini `com
 ## Perintah
 
 ```bash
-npm test            # 109 test: logika bisnis, parser, enkripsi cadangan, + integrasi database & migrasi
+npm test            # 113 test: logika bisnis, parser, enkripsi cadangan, + integrasi database & migrasi
 npm run typecheck   # TypeScript strict
 npm run lint        # ESLint (aturan React Hooks & React Compiler)
 ```
@@ -80,8 +80,8 @@ src/
   app/                 Layar (Expo Router). (tabs)/ = tab bar native iOS, add.tsx = modal
   domain/types.ts      Tipe domain murni, tanpa ketergantungan database
   features/            Logika bisnis murni + teruji (periode, anggaran, saldo, tagihan, target, impor, laporan, cadangan)
-  data/                Repository: SATU-SATUNYA tempat yang memakai WatermelonDB
-  db/                  Skema (v2), migrasi, model WatermelonDB
+  data/                Repository: SATU-SATUNYA tempat yang menulis SQL
+  db/                  Adapter SQLite (expo-sqlite / node:sqlite untuk test), skema & migrasi
   services/            Integrasi perangkat: OCR, PDF, foto struk, notifikasi, Face ID, berbagi file
 modules/arus-native/   Modul native Swift (Vision + PDFKit)
 .github/workflows/     CI: test + build simulator iOS + smoke test
@@ -94,12 +94,12 @@ Keputusan penting:
 - **Uang selalu bilangan bulat rupiah**, tidak pernah float, supaya tidak ada error pembulatan.
 - **Saldo tidak disimpan**, tetapi dihitung dari saldo awal + transaksi, sehingga tidak bisa melenceng dari riwayatnya.
 - **Periode tidak disimpan**, tetapi dihitung dari tanggal hari ini + tanggal gajian. `useToday` memperbarui tanggal saat lewat tengah malam atau saat aplikasi dibuka lagi, sehingga periode dan "sisa hari" ikut berganti otomatis.
-- **Database terisolasi di `src/data` + `src/db`.** Jika WatermelonDB kelak bermasalah, cukup ganti dua folder itu (mis. ke `expo-sqlite` + Drizzle) tanpa menyentuh layar dan logika.
+- **Database terisolasi di `src/data` + `src/db`.** Penggantian WatermelonDB → expo-sqlite hanya menyentuh dua folder itu; tidak ada layar yang berubah. Test integrasi memakai SQLite sungguhan (`node:sqlite`) dengan SQL yang sama.
 
 ## Mengubah skema database
 
-1. Ubah `src/db/schema.ts` **dan naikkan `version`**.
-2. Tambahkan langkah migrasi di `src/db/migrations.ts`.
-3. Jalankan `npm test`: `src/db/migrations.test.ts` gagal bila skema dan migrasi tidak sinkron.
+1. Tambahkan langkah SQL **baru di akhir** array `MIGRATIONS` di `src/db/schema.ts`. Jangan ubah langkah yang sudah dirilis.
+2. Sesuaikan repository & mapper di `src/data`.
+3. Jalankan `npm test` (termasuk `src/db/schema.test.ts`).
 
-Tanpa migrasi, data pengguna yang sudah ada bisa hilang saat aplikasi diperbarui.
+Setiap langkah migrasi berjalan dalam satu transaksi bersama `PRAGMA user_version`, jadi gagal di tengah tidak meninggalkan skema setengah jadi.

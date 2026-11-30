@@ -7,6 +7,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { observeBills } from '@/data/repositories';
 import { ensureSeeded } from '@/data/seed';
 import { loadSettings, useSettings } from '@/data/settings';
+import { setDatabase } from '@/db';
+import { openAppDatabase } from '@/db/expoSqlite';
+import { migrate } from '@/db/schema';
 import type { Bill } from '@/domain/types';
 import { useObservable } from '@/hooks/useObservable';
 import { useToday } from '@/hooks/useToday';
@@ -18,6 +21,15 @@ SplashScreen.preventAutoHideAsync();
 configureNotifications();
 
 type Boot = { state: 'loading' } | { state: 'ready' } | { state: 'error'; message: string };
+
+/** Urutan penting: buka DB → migrasi skema → data awal → pengaturan. */
+async function bootApp(): Promise<void> {
+  const database = await openAppDatabase();
+  await migrate(database);
+  setDatabase(database);
+  await ensureSeeded();
+  await loadSettings();
+}
 
 const EMPTY_BILLS: Bill[] = [];
 
@@ -39,7 +51,7 @@ export default function RootLayout() {
   const [boot, setBoot] = useState<Boot>({ state: 'loading' });
 
   useEffect(() => {
-    Promise.all([ensureSeeded(), loadSettings()])
+    bootApp()
       .then(() => setBoot({ state: 'ready' }))
       .catch((error: unknown) => {
         console.error('[boot]', error);

@@ -1,51 +1,35 @@
 /**
- * Test integrasi lapisan data: model, decorator, repository, dan seed dijalankan
- * sungguhan di database WatermelonDB (adapter LokiJS di memori; di iPhone memakai SQLite).
+ * Test integrasi lapisan data: SQL repository, migrasi, dan seed dijalankan pada
+ * SQLite sungguhan (node:sqlite in-memory) — di iPhone memakai expo-sqlite dengan SQL yang sama.
  */
 import { firstValueFrom } from 'rxjs';
 
+import { setDatabase } from '@/db';
+import { migrate } from '@/db/schema';
+import { createTestDatabase } from '@/db/testDb';
 import { computeBalances } from '@/features/accounts/balance';
 
-jest.mock('@/db', () => {
-  const { Database } = jest.requireActual('@nozbe/watermelondb');
-  const LokiJSAdapter = jest.requireActual('@nozbe/watermelondb/adapters/lokijs').default;
-  const { schema } = jest.requireActual('@/db/schema');
-  const { migrations } = jest.requireActual('@/db/migrations');
-  const { modelClasses } = jest.requireActual('@/db/models');
-  jest.requireActual('@nozbe/watermelondb/utils/common/logger').default.silence();
-  const adapter = new LokiJSAdapter({
-    schema,
-    migrations,
-    useWebWorker: false,
-    useIncrementalIndexedDB: false,
-    dbName: 'arus-test',
-    // Tanpa autosave: murni di memori, sehingga Jest bisa selesai bersih.
-    extraLokiOptions: { autosave: false },
-  });
-  return { database: new Database({ adapter, modelClasses }) };
-});
-
-// Import setelah mock agar memakai database uji.
-// eslint-disable-next-line import/first
 import {
   createTransaction,
   deleteTransaction,
   observeAccounts,
   observeAllTransactions,
+  observeBudgets,
   observeCategories,
   observeTransactionsBetween,
   reconcileAccountBalance,
   setBudget,
-  observeBudgets,
   ValidationError,
 } from './repositories';
-// eslint-disable-next-line import/first
 import { ensureSeeded } from './seed';
 
 const accountsNow = () => firstValueFrom(observeAccounts());
 const txsNow = () => firstValueFrom(observeAllTransactions());
 
 beforeAll(async () => {
+  const database = createTestDatabase();
+  await migrate(database);
+  setDatabase(database);
   await ensureSeeded();
   await ensureSeeded(); // idempoten
 });
@@ -61,7 +45,7 @@ describe('seed', () => {
 });
 
 describe('transaksi & saldo', () => {
-  it('menyimpan transaksi dan field terbaca benar (decorator bekerja)', async () => {
+  it('menyimpan transaksi dan field terbaca benar (mapping kolom benar)', async () => {
     const [mandiri, tunai] = await accountsNow();
     const categories = await firstValueFrom(observeCategories());
     const food = categories.find((c) => c.name === 'Makanan')!;

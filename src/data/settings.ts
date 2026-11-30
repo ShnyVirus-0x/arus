@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
-import { database } from '@/db';
 import { DEFAULT_SETTINGS, type Settings } from '@/domain/types';
 import { assertValidPayday } from '@/features/budget/period';
+
+import { kvGet, kvSet } from './repositories';
 
 const KEY = 'settings';
 
@@ -24,21 +25,21 @@ function sanitize(input: Partial<Settings> | undefined): Settings {
 
 /** Dipanggil saat startup, sebelum layar dirender. */
 export async function loadSettings(): Promise<void> {
-  current = sanitize(await database.localStorage.get<Partial<Settings>>(KEY));
+  current = sanitize(await kvGet<Partial<Settings>>(KEY));
   emit();
 }
 
 export async function updateSettings(patch: Partial<Settings>): Promise<void> {
   const next = { ...current, ...patch };
   assertValidPayday(next.payday);
-  await database.localStorage.set(KEY, next);
+  await kvSet(KEY, next);
   current = next;
   emit();
 }
 
 export async function replaceSettings(settings: Partial<Settings>): Promise<void> {
   const next = sanitize(settings);
-  await database.localStorage.set(KEY, next);
+  await kvSet(KEY, next);
   current = next;
   emit();
 }

@@ -2,7 +2,7 @@ import { useEffect, useState, type DependencyList } from 'react';
 import type { Observable } from 'rxjs';
 
 /**
- * Berlangganan ke Observable (query WatermelonDB) dan me-render ulang saat data berubah.
+ * Berlangganan ke Observable (query database "live") dan me-render ulang saat data berubah.
  * Langganan otomatis dilepas saat komponen unmount atau dependensi berubah,
  * sehingga tidak ada kebocoran memori.
  */

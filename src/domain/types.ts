@@ -1,7 +1,7 @@
 /**
  * Tipe domain murni, tidak bergantung pada database.
  * Semua logika bisnis (saldo, periode, anggaran) bekerja dengan tipe ini,
- * sehingga lapisan database (WatermelonDB) bisa diganti tanpa mengubah logika.
+ * sehingga lapisan database (expo-sqlite) bisa diganti tanpa mengubah logika.
  */
 
 /** Nominal uang SELALU bilangan bulat rupiah. Jangan pernah memakai float untuk uang. */
