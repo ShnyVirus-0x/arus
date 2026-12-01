@@ -5,7 +5,7 @@ import { useSettings } from '@/data/settings';
 import type { Account, Budget, Rupiah, Transaction } from '@/domain/types';
 import { computeBalances, computeCashflow, spentByCategory, totalBalance } from '@/features/accounts/balance';
 import { budgetProgress, safeDailySpend, type BudgetProgress } from '@/features/budget/budgetMath';
-import { getPayPeriod } from '@/features/budget/period';
+import { getPayPeriod, getPreviousPayPeriod, isInPeriod } from '@/features/budget/period';
 import { useLookup } from '@/features/transactions/useLookup';
 import { useObservable } from '@/hooks/useObservable';
 import { useToday } from '@/hooks/useToday';
@@ -73,6 +73,10 @@ export function useDashboard() {
       (b) => b.categoryId && budgetProgress(b.amount, spent.get(b.categoryId) ?? 0).status !== 'safe',
     ).length;
 
+    // Pembanding cepat di Beranda: total periode gajian sebelumnya (mis. 25 Okt – 24 Nov).
+    const previousPeriod = getPreviousPayPeriod(period, settings.payday, settings.weekendRule);
+    const previousCashflow = computeCashflow(allTx.filter((t) => isInPeriod(t.occurredAt, previousPeriod)));
+
     const recent = [...allTx].sort((a, b) => b.occurredAt - a.occurredAt).slice(0, 5);
 
     return {
@@ -85,6 +89,8 @@ export function useDashboard() {
       accountCount: accounts.length,
       rows,
       cashflow,
+      previousPeriod,
+      previousCashflow,
       progress,
       safeDaily: progress ? safeDailySpend(progress.remaining, period.daysLeft) : 0,
       criticalCategories,

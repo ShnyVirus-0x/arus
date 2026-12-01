@@ -51,7 +51,12 @@ export default function HomeScreen() {
         </View>
 
         {/* Total saldo */}
-        <View style={styles.hero} accessibilityLabel={`Total saldo ${hidden ? 'disembunyikan' : formatRupiah(d.total)}`}>
+        <Pressable
+          onPress={() => router.navigate('/reports')}
+          accessibilityRole="button"
+          accessibilityHint="Ketuk untuk membuka laporan per periode"
+          style={styles.hero}
+          accessibilityLabel={`Total saldo ${hidden ? 'disembunyikan' : formatRupiah(d.total)}`}>
           <View style={styles.rowBetween}>
             <Text style={[type.caption, { color: colors.textOnDarkMuted }]}>Total saldo · {d.accountCount} akun</Text>
             <Pressable
@@ -67,15 +72,17 @@ export default function HomeScreen() {
             <View style={styles.heroCell}>
               <Text style={[type.small, { color: colors.textOnDarkMuted }]}>Pemasukan periode ini</Text>
               <Text style={[type.bodyStrong, { color: colors.incomeOnDark }]}>{money(d.cashflow.income, 'always')}</Text>
+              <Text style={[type.small, { color: colors.textOnDarkMuted }]}>Periode lalu {money(d.previousCashflow.income, 'always')}</Text>
             </View>
             <View style={styles.heroCell}>
               <Text style={[type.small, { color: colors.textOnDarkMuted }]}>Pengeluaran periode ini</Text>
               <Text style={[type.bodyStrong, { color: colors.expenseOnDark }]}>
                 {money(d.cashflow.expense === 0 ? 0 : -d.cashflow.expense)}
               </Text>
+              <Text style={[type.small, { color: colors.textOnDarkMuted }]}>Periode lalu {money(d.previousCashflow.expense === 0 ? 0 : -d.previousCashflow.expense)}</Text>
             </View>
           </View>
-        </View>
+        </Pressable>
 
         <SalaryReminderCard
           transactions={d.transactions}
