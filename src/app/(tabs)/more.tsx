@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,6 +7,7 @@ import { observeAllTransactions } from '@/data/repositories';
 import { updateSettings, useSettings } from '@/data/settings';
 import type { Transaction } from '@/domain/types';
 import { getPayPeriod } from '@/features/budget/period';
+import { clearPdfPasswords, getSavedPdfPasswords } from '@/features/import/pdfPasswords';
 import { useLookup } from '@/features/transactions/useLookup';
 import { useObservable } from '@/hooks/useObservable';
 import { useToday } from '@/hooks/useToday';
@@ -29,6 +30,30 @@ export default function MoreScreen() {
   const { lookup } = useLookup();
   const allTx = useObservable(observeAllTransactions, [], EMPTY);
   const [busy, setBusy] = useState(false);
+  const [savedPdf, setSavedPdf] = useState(0);
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      getSavedPdfPasswords()
+        .then((l) => alive && setSavedPdf(l.length))
+        .catch(() => undefined);
+      return () => {
+        alive = false;
+      };
+    }, []),
+  );
+  const onClearPdf = () =>
+    showAlert('Hapus password PDF tersimpan?', 'Lain kali Anda perlu mengetik password saat membuka e-Statement.', [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Hapus',
+        style: 'destructive',
+        onPress: async () => {
+          await clearPdfPasswords();
+          setSavedPdf(0);
+        },
+      },
+    ]);
   const period = useMemo(() => getPayPeriod(today, settings.payday, settings.weekendRule), [today, settings.payday, settings.weekendRule]);
 
   const fail = (e: unknown) => showAlert('Gagal', e instanceof Error ? e.message : String(e));
@@ -171,6 +196,15 @@ export default function MoreScreen() {
         ) : (
           <ListRow divider icon="bell.fill" color={colors.textMuted} title="Pengingat tagihan" subtitle="Versi web: tagihan terdekat tampil di Beranda (iOS tidak mengizinkan notifikasi terjadwal dari web app)." />
         )}
+        <ListRow
+          divider
+          icon="lock.fill"
+          color={savedPdf ? colors.primary : colors.textMuted}
+          title="Password PDF tersimpan"
+          subtitle={savedPdf ? 'Hanya di perangkat ini · tidak ikut cadangan · ketuk untuk menghapus' : 'Belum ada. Ditawarkan setelah PDF berhasil dibuka.'}
+          value={savedPdf ? String(savedPdf) : undefined}
+          onPress={savedPdf ? onClearPdf : undefined}
+        />
       </Group>
 
       <Group title="Data & cadangan">

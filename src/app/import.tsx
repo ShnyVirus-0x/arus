@@ -17,6 +17,7 @@ import { useObservable } from '@/hooks/useObservable';
 import { formatShortDate } from '@/lib/date';
 import { formatRupiah } from '@/lib/money';
 import { promptPassword } from '@/lib/prompt';
+import { getSavedPdfPasswords, savePdfPassword, unlockPdf } from '@/features/import/pdfPasswords';
 import { recognizeLines } from '@/services/ocr';
 import { discardPicked, readPickedText } from '@/services/files';
 import { DateTimeField } from '@/ui/DateTimeField';
@@ -354,20 +355,38 @@ function MutationImport() {
     try {
       let content: string;
       if (asset.mimeType === 'application/pdf' || /\.pdf$/i.test(asset.name)) {
-        let result = await extractPdfText(asset.uri);
-        // e-Statement bank sering dikunci password; beri 3 kesempatan.
-        for (let attempt = 0; result.locked && attempt < 3; attempt++) {
-          setBusy(false);
-          const password = await promptPassword(
-            result.wrongPassword ? 'Password salah' : 'PDF terkunci',
-            'Masukkan password PDF (biasanya diberitahukan bank di email e-Statement). Password tidak disimpan.',
-            'Buka',
+        const saved = await getSavedPdfPasswords();
+        const outcome = await unlockPdf(
+          (pw) => extractPdfText(asset.uri, pw),
+          saved,
+          async (reason) => {
+            setBusy(false);
+            const pw = await promptPassword(
+              reason === 'wrong' ? 'Password salah' : reason === 'saved-failed' ? 'Password tersimpan tidak cocok' : 'PDF terkunci',
+              reason === 'wrong'
+                ? 'Periksa huruf besar/kecil dan angka. Ketuk "Tampilkan" untuk melihat yang Anda ketik.'
+                : 'Masukkan password PDF (formatnya biasanya dijelaskan di email e-Statement dari bank).',
+              'Buka',
+            );
+            setBusy(true);
+            return pw;
+          },
+        );
+        if (!outcome) return;
+        const result = outcome.result;
+        if (result.locked) throw new Error('PDF tidak bisa dibuka: password salah 3 kali. Coba lagi, atau cek format password di email e-Statement.');
+        if (outcome.typed) {
+          const typed = outcome.typed;
+          // Tanya hanya setelah password terbukti benar; disimpan lokal di perangkat ini saja.
+          showAlert(
+            'Ingat password ini?',
+            'Disimpan hanya di iPhone ini (tidak ke internet, tidak ikut file cadangan). Lain kali PDF dibuka otomatis. Bisa dihapus di Lainnya.',
+            [
+              { text: 'Tidak', style: 'cancel' },
+              { text: 'Ingat', onPress: () => void savePdfPassword(typed) },
+            ],
           );
-          if (password === null) return;
-          setBusy(true);
-          result = await extractPdfText(asset.uri, password);
         }
-        if (result.locked) throw new Error('PDF tidak bisa dibuka: password salah.');
         if (!result.text.trim()) throw new Error('PDF tidak berisi teks (mungkin hasil scan gambar). Coba unduh ulang dari aplikasi bank.');
         content = result.text;
       } else {

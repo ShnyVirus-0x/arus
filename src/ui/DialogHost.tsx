@@ -11,12 +11,14 @@ import { colors, radius, spacing, type } from './theme';
 export function DialogHost() {
   const [request, setRequest] = useState<DialogRequest | null>(null);
   const [value, setValue] = useState('');
+  const [reveal, setReveal] = useState(false);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     registerDialogHost((r) => {
       setRequest(r);
       setValue(r?.input?.initial ?? '');
+      setReveal(false);
     });
     return () => registerDialogHost(null);
   }, []);
@@ -44,7 +46,10 @@ export function DialogHost() {
               autoFocus
               value={value}
               onChangeText={setValue}
-              secureTextEntry={request.input.kind === 'secure-text'}
+              secureTextEntry={request.input.kind === 'secure-text' && !reveal}
+              // Cegah Safari mengisi/menyarankan password akun web lain ke kolom ini.
+              autoComplete="off"
+              textContentType="none"
               inputMode={request.input.kind === 'number' ? 'decimal' : 'text'}
               autoCapitalize="none"
               autoCorrect={false}
@@ -52,6 +57,11 @@ export function DialogHost() {
               accessibilityLabel={request.title}
               style={styles.input}
             />
+          ) : null}
+          {request.input?.kind === 'secure-text' ? (
+            <Pressable onPress={() => setReveal((r) => !r)} accessibilityRole="button" hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+              <Text style={[type.caption, { color: colors.primary, fontWeight: '600' }]}>{reveal ? 'Sembunyikan' : 'Tampilkan'}</Text>
+            </Pressable>
           ) : null}
           <View style={[styles.buttons, stacked && { flexDirection: 'column' }]}>
             {request.buttons.map((b, i) => (

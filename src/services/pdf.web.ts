@@ -14,8 +14,9 @@ interface PdfJs {
     promise: Promise<{
       numPages: number;
       getPage(n: number): Promise<{ getTextContent(): Promise<{ items: TextItem[] }> }>;
-      destroy(): Promise<void>;
     }>;
+    /** Melepas dokumen & worker. Di pdf.js terbaru hanya ada di loading task, bukan di dokumen. */
+    destroy(): Promise<void>;
   };
 }
 
@@ -54,21 +55,23 @@ function toLines(items: TextItem[]): string[] {
 export async function extractPdfText(uri: string, password: string | null = null): Promise<PdfTextResult> {
   const pdfjs = await loadPdfJs();
   const data = new Uint8Array(await (await fetch(uri)).arrayBuffer());
+  const task = pdfjs.getDocument({ data, ...(password ? { password } : {}) });
   try {
-    const doc = await pdfjs.getDocument({ data, ...(password ? { password } : {}) }).promise;
+    const doc = await task.promise;
     const lines: string[] = [];
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
       lines.push(...toLines((await page.getTextContent()).items));
     }
-    const pageCount = doc.numPages;
-    await doc.destroy();
-    return { locked: false, wrongPassword: false, text: lines.join('\n'), pageCount };
+    return { locked: false, wrongPassword: false, text: lines.join('\n'), pageCount: doc.numPages };
   } catch (e) {
     const err = e as { name?: string; code?: number };
     if (err?.name === 'PasswordException') {
       return { locked: true, wrongPassword: err.code === pdfjs.PasswordResponses.INCORRECT_PASSWORD, text: '', pageCount: 0 };
     }
     throw e;
+  } finally {
+    // Selalu lepas (juga saat password salah) agar memori & worker tidak menumpuk di iPhone.
+    task.destroy().catch(() => undefined);
   }
 }
