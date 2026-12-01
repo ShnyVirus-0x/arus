@@ -59,11 +59,26 @@ export default function MoreScreen() {
   const fail = (e: unknown) => showAlert('Gagal', e instanceof Error ? e.message : String(e));
   const save = (patch: Parameters<typeof updateSettings>[0]) => updateSettings(patch).catch(fail);
 
+  const askDay = async (title: string, message: string, initial: number): Promise<number | null> => {
+    const value = await promptRupiah(title, message, String(initial));
+    if (value === null) return null;
+    if (value < 1 || value > 31) {
+      showAlert('Tanggal tidak valid', 'Masukkan angka 1 sampai 31.');
+      return null;
+    }
+    return value;
+  };
   const onPayday = async () => {
-    const value = await promptRupiah('Tanggal gajian', 'Masukkan tanggal 1–31. Untuk bulan yang lebih pendek dipakai hari terakhir bulan itu.', String(settings.payday));
-    if (value === null) return;
-    if (value < 1 || value > 31) return showAlert('Tanggal tidak valid', 'Masukkan angka 1 sampai 31.');
-    save({ payday: value });
+    const value = await askDay(
+      'Awal periode',
+      'Tanggal mulai periode anggaran. 1 = per bulan kalender (sama dengan e-Statement); 25 = dari gajian ke gajian. Data tidak berubah, hanya cara pengelompokannya.',
+      settings.payday,
+    );
+    if (value !== null) save({ payday: value });
+  };
+  const onSalaryDay = async () => {
+    const value = await askDay('Tanggal gajian', 'Tanggal gaji biasanya masuk. Dipakai untuk kartu pengingat "Gaji sudah masuk?" di Beranda.', settings.salaryDay);
+    if (value !== null) save({ salaryDay: value });
   };
 
   const onName = async () => {
@@ -165,13 +180,21 @@ export default function MoreScreen() {
       </Group>
 
       <Group title="Periode anggaran">
-        <ListRow icon="calendar" color={colors.income} title="Tanggal gajian" subtitle={`Periode sekarang ${period.label}`} value={`Tgl ${settings.payday}`} onPress={onPayday} />
+        <ListRow
+          icon="calendar"
+          color={colors.primary}
+          title="Awal periode"
+          subtitle={`${settings.payday === 1 ? 'Per bulan kalender' : 'Mulai tiap tanggal ' + settings.payday} · sekarang ${period.label}`}
+          value={`Tgl ${settings.payday}`}
+          onPress={onPayday}
+        />
+        <ListRow divider icon="briefcase.fill" color={colors.income} title="Tanggal gajian" subtitle="Untuk pengingat gaji di Beranda" value={`Tgl ${settings.salaryDay}`} onPress={onSalaryDay} />
         <ListRow
           divider
           icon="calendar.badge.clock"
           color={colors.primary}
           title="Maju jika akhir pekan"
-          subtitle="Gajian di Sabtu/Minggu dihitung dari Jumat sebelumnya"
+          subtitle="Tanggal gajian & awal periode yang jatuh di Sabtu/Minggu dimajukan ke Jumat"
           right={<Switch value={settings.weekendRule === 'previous-workday'} onValueChange={(on) => save({ weekendRule: on ? 'previous-workday' : 'none' })} trackColor={{ true: colors.income }} accessibilityLabel="Maju jika akhir pekan" />}
         />
       </Group>

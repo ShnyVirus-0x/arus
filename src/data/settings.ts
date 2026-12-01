@@ -14,8 +14,12 @@ const emit = () => listeners.forEach((l) => l());
 /** Gabungkan dengan default & buang nilai tak valid (mis. dari file cadangan lama). */
 function sanitize(input: Partial<Settings> | undefined): Settings {
   const merged = { ...DEFAULT_SETTINGS, ...input };
+  const isDay = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 31;
+  const payday = isDay(merged.payday) ? merged.payday : DEFAULT_SETTINGS.payday;
   return {
-    payday: Number.isInteger(merged.payday) && merged.payday >= 1 && merged.payday <= 31 ? merged.payday : DEFAULT_SETTINGS.payday,
+    payday,
+    // Data lama belum punya salaryDay: dulu tanggal gajian = awal periode, jadi pakai itu.
+    salaryDay: isDay(input?.salaryDay) ? input.salaryDay : payday,
     weekendRule: merged.weekendRule === 'previous-workday' ? 'previous-workday' : 'none',
     displayName: typeof merged.displayName === 'string' ? merged.displayName.slice(0, 40) : '',
     lockEnabled: merged.lockEnabled === true,
@@ -32,6 +36,7 @@ export async function loadSettings(): Promise<void> {
 export async function updateSettings(patch: Partial<Settings>): Promise<void> {
   const next = { ...current, ...patch };
   assertValidPayday(next.payday);
+  assertValidPayday(next.salaryDay);
   await kvSet(KEY, next);
   current = next;
   emit();

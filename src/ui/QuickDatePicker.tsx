@@ -151,7 +151,7 @@ export function QuickDatePicker({ value, onChange, payday, weekendRule }: Props)
                       setOpen(false);
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={`${day.getDate()} ${MONTHS_LONG[day.getMonth()]}${isPayday ? ', tanggal gajian' : ''}`}
+                    accessibilityLabel={`${day.getDate()} ${MONTHS_LONG[day.getMonth()]}${isPayday ? ', awal periode' : ''}`}
                     accessibilityState={{ selected, disabled: !selectable }}
                     style={styles.cell}>
                     <View style={[styles.dayCircle, today && !selected && styles.todayRing, selected && styles.daySelected]}>
@@ -166,7 +166,7 @@ export function QuickDatePicker({ value, onChange, payday, weekendRule }: Props)
 
           <View style={styles.legend}>
             <View style={styles.paydayDotStatic} />
-            <Text style={[type.small, { color: colors.textMuted }]}>Tanggal gajian (awal periode)</Text>
+            <Text style={[type.small, { color: colors.textMuted }]}>Awal periode anggaran</Text>
           </View>
 
           <View style={styles.timeRow}>

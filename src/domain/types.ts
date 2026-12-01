@@ -92,8 +92,13 @@ export interface Goal {
 export type WeekendRule = 'none' | 'previous-workday';
 
 export interface Settings {
-  /** Tanggal gajian 1–31. Untuk bulan yang lebih pendek dipakai hari terakhir bulan itu. */
+  /**
+   * AWAL PERIODE anggaran 1–31 (nama lama "payday" dipertahankan agar data tersimpan tetap kompatibel).
+   * 1 = per bulan kalender; 25 = dari gajian ke gajian. Bulan pendek → hari terakhir bulan itu.
+   */
   payday: number;
+  /** Tanggal gaji masuk 1–31, untuk pengingat gaji. Bisa berbeda dari awal periode. */
+  salaryDay: number;
   weekendRule: WeekendRule;
   displayName: string;
   /** Kunci aplikasi dengan Face ID / kode sandi perangkat. */
@@ -104,6 +109,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   payday: 25,
+  salaryDay: 25,
   weekendRule: 'none',
   displayName: '',
   lockEnabled: false,

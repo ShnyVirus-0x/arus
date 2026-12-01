@@ -1,10 +1,8 @@
 import type { Transaction } from '@/domain/types';
-import { getPayPeriod } from '@/features/budget/period';
 
 import { getSalaryReminder } from './salaryReminder';
 
-const NOW = new Date(2026, 11, 1, 9, 0); // 1 Des 2026 → periode 25 Nov – 24 Des
-const PERIOD = getPayPeriod(NOW, 25, 'none');
+const NOW = new Date(2026, 11, 1, 9, 0); // 1 Des 2026 → gajian terakhir 25 Nov
 
 const tx = (p: Partial<Transaction>): Transaction =>
   ({
@@ -19,48 +17,55 @@ const tx = (p: Partial<Transaction>): Transaction =>
     source: 'manual',
     externalRef: null,
     receiptFile: null,
-    createdAt: 0,
-    updatedAt: 0,
     ...p,
   }) as Transaction;
 
 describe('pengingat gajian', () => {
-  it('muncul bila gaji periode ini belum dicatat, terisi dari gaji terakhir', () => {
+  it('muncul bila gaji bulan ini belum dicatat, terisi dari gaji terakhir', () => {
     const r = getSalaryReminder(
-      [tx({ amount: 8_000_000, occurredAt: new Date(2026, 8, 25, 8).getTime() }), tx({ amount: 8_500_000, accountId: 'kuning' })],
+      [tx({ amount: 8_000_000, occurredAt: new Date(2026, 8, 25, 8).getTime() }), tx({ amount: 8_500_000 })],
       'gaji',
-      PERIOD,
+      25,
+      'none',
       NOW,
       null,
     );
-    expect(r).toEqual({ categoryId: 'gaji', amount: 8_500_000, accountId: 'kuning', occurredAt: new Date(2026, 10, 25, 8).getTime(), periodKey: '2026-11-25' });
+    expect(r).toMatchObject({ amount: 8_500_000, accountId: 'kuning', occurredAt: new Date(2026, 10, 25, 8).getTime(), periodKey: '2026-11-25' });
+    expect(r?.salaryDate).toEqual(new Date(2026, 10, 25));
   });
 
-  it('hilang setelah gaji periode ini dicatat', () => {
-    expect(getSalaryReminder([tx({}), tx({ occurredAt: new Date(2026, 10, 25, 10).getTime() })], 'gaji', PERIOD, NOW, null)).toBeNull();
+  it('tidak bergantung pada awal periode: periode per bulan kalender, gaji tetap tanggal 25', () => {
+    // Pada 1 Des periode kalender baru mulai, tapi gaji 25 Nov belum dicatat → tetap diingatkan.
+    expect(getSalaryReminder([tx({})], 'gaji', 25, 'none', NOW, null)?.salaryDate).toEqual(new Date(2026, 10, 25));
+    // Sebelum tanggal 25 Des, gaji 25 Nov yang sudah tercatat cukup.
+    expect(getSalaryReminder([tx({ occurredAt: new Date(2026, 10, 25, 9).getTime() })], 'gaji', 25, 'none', new Date(2026, 11, 20), null)).toBeNull();
+    // Mulai 25 Des muncul lagi untuk gaji Desember.
+    expect(getSalaryReminder([tx({ occurredAt: new Date(2026, 10, 25, 9).getTime() })], 'gaji', 25, 'none', new Date(2026, 11, 25, 10), null)?.salaryDate).toEqual(new Date(2026, 11, 25));
+  });
+
+  it('gaji yang cair beberapa hari lebih awal tetap dihitung', () => {
+    expect(getSalaryReminder([tx({ occurredAt: new Date(2026, 10, 22, 9).getTime() })], 'gaji', 25, 'none', NOW, null)).toBeNull();
   });
 
   it('pemasukan lain (bukan kategori gaji) tidak dihitung', () => {
-    expect(getSalaryReminder([tx({ categoryId: 'bonus', occurredAt: new Date(2026, 10, 26).getTime() })], 'gaji', PERIOD, NOW, null)).not.toBeNull();
+    expect(getSalaryReminder([tx({ categoryId: 'bonus', occurredAt: new Date(2026, 10, 26).getTime() })], 'gaji', 25, 'none', NOW, null)).not.toBeNull();
   });
 
   it('belum pernah mencatat gaji: tetap muncul tanpa nominal', () => {
-    expect(getSalaryReminder([], 'gaji', PERIOD, NOW, null)).toMatchObject({ amount: null, accountId: null });
+    expect(getSalaryReminder([], 'gaji', 25, 'none', NOW, null)).toMatchObject({ amount: null, accountId: null });
   });
 
-  it('bisa disembunyikan khusus periode ini; periode berikutnya muncul lagi', () => {
-    expect(getSalaryReminder([], 'gaji', PERIOD, NOW, '2026-11-25')).toBeNull();
-    const next = getPayPeriod(new Date(2026, 11, 26), 25, 'none');
-    expect(getSalaryReminder([], 'gaji', next, new Date(2026, 11, 26), '2026-11-25')).not.toBeNull();
+  it('bisa disembunyikan khusus gajian ini; gajian berikutnya muncul lagi', () => {
+    expect(getSalaryReminder([], 'gaji', 25, 'none', NOW, '2026-11-25')).toBeNull();
+    expect(getSalaryReminder([], 'gaji', 25, 'none', new Date(2026, 11, 26), '2026-11-25')).not.toBeNull();
   });
 
   it('tanpa kategori gaji tidak muncul', () => {
-    expect(getSalaryReminder([], null, PERIOD, NOW, null)).toBeNull();
+    expect(getSalaryReminder([], null, 25, 'none', NOW, null)).toBeNull();
   });
 
   it('di hari gajian sebelum jam 08:00 waktu tidak melewati sekarang', () => {
     const early = new Date(2026, 10, 25, 6, 30);
-    const r = getSalaryReminder([], 'gaji', getPayPeriod(early, 25, 'none'), early, null);
-    expect(r?.occurredAt).toBe(early.getTime());
+    expect(getSalaryReminder([], 'gaji', 25, 'none', early, null)?.occurredAt).toBe(early.getTime());
   });
 });

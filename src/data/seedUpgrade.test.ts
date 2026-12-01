@@ -12,6 +12,7 @@ import { buildExternalTransfer } from '@/features/transactions/externalTransfer'
 
 import { createTransactions, kvSet, observeAccounts, observeAllTransactions, observeCategories } from './repositories';
 import { ensureSeeded } from './seed';
+import { getSettings, loadSettings, updateSettings } from './settings';
 
 beforeAll(async () => {
   const database = await createTestDatabaseFor();
@@ -72,5 +73,17 @@ describe('transfer ke rekening lain', () => {
       ]),
     ).rejects.toThrow('Nominal');
     expect(await firstValueFrom(observeAllTransactions())).toHaveLength(before);
+  });
+});
+
+describe('pengaturan: awal periode & tanggal gajian terpisah', () => {
+  it('data lama tanpa salaryDay memakai tanggal gajian lama; keduanya bisa diatur terpisah', async () => {
+    await kvSet('settings', { payday: 25, weekendRule: 'none' });
+    await loadSettings();
+    expect(getSettings()).toMatchObject({ payday: 25, salaryDay: 25 });
+    await updateSettings({ payday: 1 });
+    await loadSettings();
+    expect(getSettings()).toMatchObject({ payday: 1, salaryDay: 25 });
+    await expect(updateSettings({ salaryDay: 40 })).rejects.toThrow();
   });
 });

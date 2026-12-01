@@ -87,7 +87,8 @@ export default function HomeScreen() {
         <SalaryReminderCard
           transactions={d.transactions}
           salaryCategoryId={d.salaryCategoryId}
-          period={d.period}
+          salaryDay={d.settings.salaryDay}
+          weekendRule={d.settings.weekendRule}
           today={d.today}
           accounts={d.lookup.accounts}
           hidden={hidden}

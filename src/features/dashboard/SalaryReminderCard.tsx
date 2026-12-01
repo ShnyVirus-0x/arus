@@ -3,8 +3,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { createTransaction, kvGet, kvSet } from '@/data/repositories';
-import type { Account, Transaction } from '@/domain/types';
-import type { PayPeriod } from '@/features/budget/period';
+import type { Account, Transaction, WeekendRule } from '@/domain/types';
 import { haptic } from '@/lib/haptics';
 import { formatShortDate } from '@/lib/date';
 import { formatRupiah } from '@/lib/money';
@@ -20,14 +19,15 @@ const DISMISS_KEY = 'salaryReminder.dismissed';
 interface Props {
   transactions: readonly Transaction[];
   salaryCategoryId: string | null;
-  period: PayPeriod;
+  salaryDay: number;
+  weekendRule: WeekendRule;
   today: Date;
   accounts: ReadonlyMap<string, Account>;
   hidden: boolean;
 }
 
 /** Kartu "Gaji sudah masuk?" di Beranda. Hilang sendiri setelah gaji periode ini tercatat. */
-export function SalaryReminderCard({ transactions, salaryCategoryId, period, today, accounts, hidden }: Props) {
+export function SalaryReminderCard({ transactions, salaryCategoryId, salaryDay, weekendRule, today, accounts, hidden }: Props) {
   const [dismissed, setDismissed] = useState<string | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
 
@@ -42,7 +42,7 @@ export function SalaryReminderCard({ transactions, salaryCategoryId, period, tod
   }, []);
 
   if (dismissed === undefined) return null; // tunggu status agar kartu tidak berkedip
-  const reminder = getSalaryReminder(transactions, salaryCategoryId, period, today, dismissed);
+  const reminder = getSalaryReminder(transactions, salaryCategoryId, salaryDay, weekendRule, today, dismissed);
   if (!reminder) return null;
 
   const account = reminder.accountId ? accounts.get(reminder.accountId) : undefined;
@@ -92,7 +92,7 @@ export function SalaryReminderCard({ transactions, salaryCategoryId, period, tod
       <View style={styles.top}>
         <IconCircle icon="briefcase.fill" color={colors.income} />
         <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[type.bodyStrong, { color: colors.text }]}>Gaji {formatShortDate(period.start)} sudah masuk?</Text>
+          <Text style={[type.bodyStrong, { color: colors.text }]}>Gaji {formatShortDate(reminder.salaryDate)} sudah masuk?</Text>
           <Text style={[type.caption, { color: colors.textMuted, lineHeight: 18 }]}>
             {canQuickSave
               ? `Sama seperti terakhir: ${money(reminder.amount!)} ke ${account!.name}.`

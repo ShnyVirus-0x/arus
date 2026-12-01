@@ -1,56 +1,64 @@
-import type { Transaction } from '@/domain/types';
-import type { PayPeriod } from '@/features/budget/period';
-import { dayKey } from '@/lib/date';
+import type { Transaction, WeekendRule } from '@/domain/types';
+import { getPayPeriod } from '@/features/budget/period';
+import { addDays, dayKey } from '@/lib/date';
 
 /**
- * Pengingat gajian: muncul di Beranda selama gaji periode berjalan belum dicatat.
- * Nominal & akun diisi dari gaji terakhir supaya cukup satu ketukan.
+ * Pengingat gajian: muncul di Beranda sejak tanggal gajian sampai gaji itu dicatat.
+ * Tanggal gajian TERPISAH dari awal periode anggaran (mis. periode per bulan kalender,
+ * gaji masuk tanggal 25). Nominal & akun diisi dari gaji terakhir supaya cukup satu ketukan.
  */
 export interface SalaryReminder {
   categoryId: string;
+  /** Tanggal gajian terakhir yang sudah lewat (atau hari ini). */
+  salaryDate: Date;
   /** Nominal gaji terakhir; null bila belum pernah mencatat gaji. */
   amount: number | null;
   /** Akun penerima gaji terakhir; null bila belum pernah. */
   accountId: string | null;
   /** Waktu yang dipakai saat mencatat: tanggal gajian jam 08:00 (tidak melewati sekarang). */
   occurredAt: number;
-  /** Kunci periode, dipakai untuk menyembunyikan pengingat khusus periode ini. */
+  /** Kunci untuk menyembunyikan pengingat khusus gajian ini. */
   periodKey: string;
 }
 
 export const SALARY_HOUR = 8;
+/** Gaji yang cair sedikit lebih awal (mis. sebelum libur) tetap dianggap gaji bulan ini. */
+const EARLY_DAYS = 7;
 
-export function periodKeyOf(period: PayPeriod): string {
-  return dayKey(period.start);
+/** Tanggal gajian terakhir ≤ hari ini (aturan akhir pekan ikut diterapkan). */
+export function lastSalaryDate(now: Date, salaryDay: number, rule: WeekendRule): Date {
+  return getPayPeriod(now, salaryDay, rule).start;
 }
 
 export function getSalaryReminder(
   transactions: readonly Transaction[],
   salaryCategoryId: string | null,
-  period: PayPeriod,
+  salaryDay: number,
+  rule: WeekendRule,
   now: Date,
-  dismissedPeriodKey: string | null,
+  dismissedKey: string | null,
 ): SalaryReminder | null {
   if (!salaryCategoryId) return null;
-  const periodKey = periodKeyOf(period);
-  if (dismissedPeriodKey === periodKey) return null;
+  const salaryDate = lastSalaryDate(now, salaryDay, rule);
+  const periodKey = dayKey(salaryDate);
+  if (dismissedKey === periodKey) return null;
 
-  const start = period.start.getTime();
-  const end = period.end.getTime();
+  const windowStart = addDays(salaryDate, -EARLY_DAYS).getTime();
   let last: Transaction | null = null;
   for (const t of transactions) {
     if (t.type !== 'income' || t.categoryId !== salaryCategoryId) continue;
-    if (t.occurredAt >= start && t.occurredAt < end) return null; // sudah dicatat periode ini
-    if (t.occurredAt < start && (!last || t.occurredAt > last.occurredAt)) last = t;
+    if (t.occurredAt >= windowStart) return null; // gaji bulan ini sudah dicatat
+    if (!last || t.occurredAt > last.occurredAt) last = t;
   }
 
-  const payday = new Date(period.start);
-  payday.setHours(SALARY_HOUR, 0, 0, 0);
+  const at = new Date(salaryDate);
+  at.setHours(SALARY_HOUR, 0, 0, 0);
   return {
     categoryId: salaryCategoryId,
+    salaryDate,
     amount: last?.amount ?? null,
     accountId: last?.accountId ?? null,
-    occurredAt: Math.min(payday.getTime(), now.getTime()),
+    occurredAt: Math.min(at.getTime(), now.getTime()),
     periodKey,
   };
 }
