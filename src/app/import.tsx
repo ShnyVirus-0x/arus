@@ -8,6 +8,7 @@ import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet
 import { attachReceipt, createTransaction, importTransactions, observeAllTransactions, type NewTransactionInput } from '@/data/repositories';
 import type { Account, Category, Transaction } from '@/domain/types';
 import { detectOwnTransferTarget, suggestCategoryId } from '@/features/import/categorize';
+import { buildMemory, memoryKey, type Learned } from '@/features/import/learning';
 import { findMatch, type MatchKind } from '@/features/import/matching';
 import { parseMutationText, type MutationRow } from '@/features/import/parseMutation';
 import { parseReceipt, type ParsedReceipt, type PaymentHint } from '@/features/import/parseReceipt';
@@ -27,7 +28,7 @@ import { Card } from '@/ui/components';
 import { Field, MoneyField, OptionPills, PrimaryButton, ScreenHeader } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
 import { colors, radius, spacing, tint, type } from '@/ui/theme';
-import { showAlert } from '@/ui/dialog';
+import { showActionSheet, showAlert } from '@/ui/dialog';
 import { haptic } from '@/lib/haptics';
 
 type Mode = 'receipt' | 'mutation' | 'ewallet';
@@ -279,6 +280,9 @@ interface PlannedRow {
   input: NewTransactionInput;
   match: MatchKind;
   label: string;
+  /** Asal pilihan kategori/transfer: diubah manual di layar ini, hasil belajar, atau aturan bawaan. */
+  origin: 'override' | 'learned' | 'rule';
+  direction: 'in' | 'out';
 }
 
 /** Rencana impor: arah, transfer ke e-wallet sendiri, kategori, dan status duplikat per baris. */
@@ -286,6 +290,8 @@ function planMutationRows(
   rows: MutationRow[] | null,
   effAccount: string | null,
   flipped: Record<string, boolean>,
+  overrides: Record<string, Learned>,
+  memory: Map<string, Learned>,
   accounts: Account[],
   categories: Category[],
   allTx: Transaction[],
@@ -293,16 +299,40 @@ function planMutationRows(
 ): PlannedRow[] {
   if (!rows || !effAccount) return [];
   const used = new Set<string>();
+  const valid = (c: Learned | undefined, direction: 'in' | 'out'): c is Learned => {
+    if (!c) return false;
+    if (c.kind === 'transfer') return c.otherAccountId !== effAccount && accounts.some((a) => a.id === c.otherAccountId);
+    return categories.some((x) => x.id === c.categoryId && x.type === (direction === 'in' ? 'income' : 'expense'));
+  };
   return rows.map((row) => {
     const direction = flipped[row.ref] ? (row.direction === 'in' ? 'out' : 'in') : row.direction;
-    const transferTo = direction === 'out' ? detectOwnTransferTarget(row.description, accounts, effAccount) : null;
-    const txType = transferTo ? 'transfer' : direction === 'in' ? 'income' : 'expense';
+    const override = overrides[row.ref];
+    const learned = memory.get(memoryKey(direction, row.description));
+    let origin: PlannedRow['origin'] = 'rule';
+    let choice: Learned | null = null;
+    if (valid(override, direction)) {
+      choice = override;
+      origin = 'override';
+    } else if (valid(learned, direction)) {
+      choice = learned;
+      origin = 'learned';
+    } else {
+      const own = direction === 'out' ? detectOwnTransferTarget(row.description, accounts, effAccount) : null;
+      choice = own
+        ? { kind: 'transfer', otherAccountId: own }
+        : { kind: 'category', categoryId: suggestCategoryId(row.description, direction === 'in' ? 'income' : 'expense', categories) ?? '' };
+    }
+
+    const isTransfer = choice.kind === 'transfer';
+    const other = choice.kind === 'transfer' ? choice.otherAccountId : null;
+    const txType = isTransfer ? 'transfer' : direction === 'in' ? 'income' : 'expense';
     const input: NewTransactionInput = {
       type: txType,
       amount: row.amount,
-      accountId: effAccount,
-      toAccountId: transferTo,
-      categoryId: txType === 'transfer' ? null : suggestCategoryId(row.description, txType === 'income' ? 'income' : 'expense', categories),
+      // Transfer masuk dari rekening sendiri: uang berpindah DARI akun lain KE rekening ini.
+      accountId: isTransfer && direction === 'in' ? other! : effAccount,
+      toAccountId: isTransfer ? (direction === 'in' ? effAccount : other) : null,
+      categoryId: choice.kind === 'category' ? choice.categoryId || null : null,
       note: row.description.slice(0, 200),
       occurredAt: row.date.getTime(),
       source: 'mutation',
@@ -310,8 +340,13 @@ function planMutationRows(
     };
     const m = findMatch({ externalRef: row.ref, amount: row.amount, type: txType, occurredAt: input.occurredAt }, allTx, used);
     if (m.existing) used.add(m.existing.id);
-    const label = txType === 'transfer' ? `Transfer ke ${lookup.accounts.get(transferTo!)?.name}` : (lookup.categories.get(input.categoryId ?? '')?.name ?? 'Tanpa kategori');
-    return { row, input, match: m.kind, label };
+    const otherName = other ? lookup.accounts.get(other)?.name : '';
+    const label = isTransfer
+      ? direction === 'in'
+        ? `Transfer dari ${otherName}`
+        : `Transfer ke ${otherName}`
+      : (lookup.categories.get(input.categoryId ?? '')?.name ?? 'Tanpa kategori');
+    return { row, input, match: m.kind, label, origin, direction };
   });
 }
 
@@ -324,11 +359,32 @@ function MutationImport() {
   const [rows, setRows] = useState<MutationRow[] | null>(null);
   const [off, setOff] = useState<Record<string, boolean>>({}); // ref → dicentang manual (true=ya, false=tidak)
   const [flipped, setFlipped] = useState<Record<string, boolean>>({});
+  const [overrides, setOverrides] = useState<Record<string, Learned>>({});
   const [busy, setBusy] = useState(false);
   const effAccount = accountId ?? banks.find((b) => b.name.toUpperCase() === 'MANDIRI')?.id ?? banks[0]?.id ?? accounts[0]?.id ?? null;
 
   // Tanpa useMemo manual: React Compiler (aktif di app.json) memoize otomatis.
-  const planned = planMutationRows(rows, effAccount, flipped, accounts, categories, allTx, lookup);
+  const memory = effAccount ? buildMemory(allTx, effAccount) : new Map<string, Learned>();
+  const planned = planMutationRows(rows, effAccount, flipped, overrides, memory, accounts, categories, allTx, lookup);
+
+  /** Koreksi per baris. Setelah diimpor, pilihan ini menjadi "pelajaran" untuk impor berikutnya. */
+  const changeRow = (p: PlannedRow) => {
+    const cats = categories.filter((c) => c.type === (p.direction === 'in' ? 'income' : 'expense'));
+    const owns = accounts.filter((a) => a.id !== effAccount);
+    const choices: Learned[] = [
+      ...cats.map((c): Learned => ({ kind: 'category', categoryId: c.id })),
+      ...owns.map((a): Learned => ({ kind: 'transfer', otherAccountId: a.id })),
+    ];
+    const options = [
+      ...cats.map((c) => c.name),
+      ...owns.map((a) => (p.direction === 'in' ? `Transfer dari ${a.name} (rekening sendiri)` : `Transfer ke ${a.name} (rekening sendiri)`)),
+      'Batal',
+    ];
+    showActionSheet({ title: 'Catat sebagai', options, cancelButtonIndex: options.length - 1 }, (i) => {
+      const choice = choices[i];
+      if (choice) setOverrides((o) => ({ ...o, [p.row.ref]: choice }));
+    });
+  };
 
   const isChecked = (p: PlannedRow) => p.match !== 'exact' && (off[p.row.ref] ?? p.match === 'none');
   const selected = planned.filter(isChecked);
@@ -455,7 +511,7 @@ function MutationImport() {
         <Stat label="sudah ada" value={exact} color={colors.textMuted} />
       </Card>
       <Text style={[type.caption, { color: colors.textMuted }]}>
-        Yang sudah pernah diimpor dilewati otomatis. “Mungkin sudah dicatat” tidak dicentang; centang bila memang transaksi berbeda. Format Mandiri belum diuji dengan file asli, jadi periksa arah & nominal.
+        Yang sudah pernah diimpor dilewati otomatis. “Mungkin sudah dicatat” tidak dicentang; centang bila memang transaksi berbeda. Ketuk “Ubah” untuk membetulkan kategori atau menandai transfer ke rekening sendiri, dan Arus akan mengingatnya di impor berikutnya.
       </Text>
       <Card>
         {planned.map((p, i) => {
@@ -486,6 +542,16 @@ function MutationImport() {
                   {p.row.amount.toLocaleString('id-ID')}
                 </Text>
               </Pressable>
+              {p.match !== 'exact' ? (
+                <View style={styles.rowActions}>
+                  <Pressable onPress={() => changeRow(p)} accessibilityRole="button" accessibilityLabel={`Ubah kategori ${p.row.description}`} hitSlop={6} style={styles.changeBtn}>
+                    <Text style={[type.small, { color: colors.primary, fontWeight: '700' }]}>Ubah</Text>
+                  </Pressable>
+                  {p.origin !== 'rule' ? (
+                    <Text style={[type.small, { color: colors.income, fontWeight: '600' }]}>{p.origin === 'learned' ? '✓ Diingat dari impor sebelumnya' : '✓ Diubah'}</Text>
+                  ) : null}
+                </View>
+              ) : null}
               {p.row.uncertain && p.match !== 'exact' ? (
                 <Pressable onPress={() => setFlipped((f) => ({ ...f, [p.row.ref]: !f[p.row.ref] }))} accessibilityRole="button" style={styles.flip}>
                   <Text style={[type.small, { color: colors.primary, fontWeight: '600' }]}>Arah ditebak · ubah ke {out ? 'masuk' : 'keluar'}</Text>
@@ -543,4 +609,6 @@ const styles = StyleSheet.create({
   boxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   boxOff: { backgroundColor: colors.surface, borderColor: '#C7CCD6' },
   flip: { marginLeft: 32, minHeight: 32, justifyContent: 'center' },
+  rowActions: { marginLeft: 32, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  changeBtn: { minHeight: 30, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
 });

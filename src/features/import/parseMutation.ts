@@ -140,6 +140,9 @@ export function parseMutationText(text: string, now: Date = new Date()): Mutatio
       .map((ch, i) => (money.some((m) => i >= m.index && i < m.end) ? ' ' : ch))
       .join('')
       .replace(TIME_TOKEN, ' ')
+      // Nomor referensi / rekening (token dengan ≥6 digit) dan tanda "-" kosong tidak perlu di catatan.
+      .replace(/\S*\d\S*/g, (tok) => ((tok.match(/\d/g)?.length ?? 0) >= 6 ? ' ' : tok))
+      .replace(/(^|\s)-(?=\s|$)/g, ' ')
       .replace(/\b(DB|CR|DEBET|KREDIT|DEBIT|CREDIT)\b/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim()

@@ -1,3 +1,4 @@
+import { itemsToLines } from '@/features/import/pdfTable';
 import { vendorUrl } from '@/lib/web';
 
 import type { PdfTextResult } from '../../modules/arus-native';
@@ -38,20 +39,6 @@ function loadPdfJs(): Promise<PdfJs> {
   return lib;
 }
 
-/** Susun teks per baris visual berdasarkan posisi Y (mutasi bank berbentuk tabel). */
-function toLines(items: TextItem[]): string[] {
-  const rows = new Map<number, { x: number; s: string }[]>();
-  for (const it of items) {
-    if (!it.str.trim()) continue;
-    const y = Math.round(it.transform[5] / 3) * 3; // toleransi beberapa titik
-    const x = it.transform[4];
-    rows.set(y, [...(rows.get(y) ?? []), { x, s: it.str }]);
-  }
-  return [...rows.entries()]
-    .sort((a, b) => b[0] - a[0]) // koordinat PDF: Y besar = atas halaman
-    .map(([, parts]) => parts.sort((a, b) => a.x - b.x).map((p) => p.s.trim()).join('  '));
-}
-
 export async function extractPdfText(uri: string, password: string | null = null): Promise<PdfTextResult> {
   const pdfjs = await loadPdfJs();
   const data = new Uint8Array(await (await fetch(uri)).arrayBuffer());
@@ -61,7 +48,9 @@ export async function extractPdfText(uri: string, password: string | null = null
     const lines: string[] = [];
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
-      lines.push(...toLines((await page.getTextContent()).items));
+      // Disusun per halaman: posisi Y hanya bermakna di dalam satu halaman.
+      const items = (await page.getTextContent()).items.map((it) => ({ str: it.str, x: it.transform[4], y: it.transform[5] }));
+      lines.push(...itemsToLines(items));
     }
     return { locked: false, wrongPassword: false, text: lines.join('\n'), pageCount: doc.numPages };
   } catch (e) {
