@@ -336,7 +336,10 @@ function MutationImport() {
   const read = (source: string) => {
     const parsed = parseMutationText(source);
     if (parsed.length === 0) {
-      showAlert('Tidak ada transaksi terbaca', 'Pastikan setiap baris diawali tanggal (mis. 01/12/2026) dan memuat nominal seperti 500.000,00.');
+      showAlert(
+        'Format mutasi belum dikenali',
+        'Teksnya sudah terbaca (lihat kotak teks), tapi baris transaksinya belum dikenali. Gulir kotak teks ke bagian transaksi lalu ambil tangkapan layar (tutupi nama & nomor rekening) untuk dipakai menyesuaikan pembaca.',
+      );
       return;
     }
     setOff({});
