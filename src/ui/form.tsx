@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from './Icon';
 import { colors, MIN_TOUCH, radius, spacing, tint, type } from './theme';
 
-export const PALETTE = ['#2F5BEA', '#075985', '#0F766E', '#0F7B53', '#B45309', '#C2410C', '#B91C1C', '#BE185D', '#7E22CE', '#6D28D9', '#475569'];
+// Kuning & hitam: agar akun bisa disamakan dengan warna kartu (mis. Mandiri kuning/hitam).
+export const PALETTE = ['#2F5BEA', '#075985', '#0F766E', '#0F7B53', '#A16207', '#B45309', '#C2410C', '#B91C1C', '#BE185D', '#7E22CE', '#6D28D9', '#475569', '#111827'];
 
 export const CATEGORY_ICONS = [
   'fork.knife', 'cup.and.saucer.fill', 'cart.fill', 'bag.fill', 'car.fill', 'fuelpump.fill', 'tram.fill', 'airplane',

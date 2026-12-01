@@ -8,6 +8,7 @@ import type { Bill } from '@/domain/types';
 import { describeDue, sortedBillStates } from '@/features/plans/bills';
 import { useObservable } from '@/hooks/useObservable';
 import { useDashboard, type AccountRow } from '@/features/dashboard/useDashboard';
+import { SalaryReminderCard } from '@/features/dashboard/SalaryReminderCard';
 import { TransactionRow } from '@/features/transactions/TransactionRow';
 import { formatLongDate, greeting } from '@/lib/date';
 import { formatRupiah } from '@/lib/money';
@@ -75,6 +76,15 @@ export default function HomeScreen() {
             </View>
           </View>
         </View>
+
+        <SalaryReminderCard
+          transactions={d.transactions}
+          salaryCategoryId={d.salaryCategoryId}
+          period={d.period}
+          today={d.today}
+          accounts={d.lookup.accounts}
+          hidden={hidden}
+        />
 
         {/* Aksi cepat */}
         <View style={styles.quick}>

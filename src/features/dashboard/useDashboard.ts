@@ -27,7 +27,7 @@ export interface AccountRow {
 export function useDashboard() {
   const today = useToday();
   const settings = useSettings();
-  const { accounts, lookup } = useLookup();
+  const { accounts, categories, lookup } = useLookup();
 
   // Periode dihitung ulang setiap "hari ini" berganti → otomatis pindah tiap tanggal gajian.
   const period = useMemo(
@@ -89,8 +89,11 @@ export function useDashboard() {
       safeDaily: progress ? safeDailySpend(progress.remaining, period.daysLeft) : 0,
       criticalCategories,
       recent,
+      transactions: allTx,
+      // Kategori gaji = pemasukan bernama "Gaji" (kategori bawaan; bisa diganti nama oleh pengguna).
+      salaryCategoryId: categories.find((c) => c.type === 'income' && c.name.trim().toLowerCase() === 'gaji')?.id ?? null,
     };
-  }, [accounts, allTx, periodTx, budgets, lookup, period, settings, today]);
+  }, [accounts, categories, allTx, periodTx, budgets, lookup, period, settings, today]);
 }
 
 function kindLabel(kind: Account['kind']): string {

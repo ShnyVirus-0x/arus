@@ -53,19 +53,23 @@ const isTxType = (v: unknown): v is TransactionType => v === 'expense' || v === 
 /** Tambah (tanpa `id`) atau edit (dengan `id`) transaksi. */
 export default function AddTransactionScreen() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ type?: string; id?: string }>();
+  const params = useLocalSearchParams<{ type?: string; id?: string; amount?: string; categoryId?: string; accountId?: string; at?: string }>();
   const editId = typeof params.id === 'string' ? params.id : null;
   const { accounts, categories, lookup } = useLookup();
   const { payday, weekendRule } = useSettings();
 
   const [loaded, setLoaded] = useState<Transaction | null>(null);
   const [txType, setTxType] = useState<TransactionType>(isTxType(params.type) ? params.type : 'expense');
-  const [digits, setDigits] = useState('');
-  const [pickedCategoryId, setCategoryId] = useState<string | null>(null);
-  const [pickedAccountId, setAccountId] = useState<string | null>(null);
+  // Isian awal opsional dari tautan (mis. kartu pengingat gajian). Divalidasi; nilai aneh diabaikan.
+  const [digits, setDigits] = useState(() => (/^\d{1,11}$/.test(params.amount ?? '') ? String(Number(params.amount)) : ''));
+  const [pickedCategoryId, setCategoryId] = useState<string | null>(() => params.categoryId || null);
+  const [pickedAccountId, setAccountId] = useState<string | null>(() => params.accountId || null);
   const [pickedToAccountId, setToAccountId] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const [occurredAt, setOccurredAt] = useState(() => new Date());
+  const [occurredAt, setOccurredAt] = useState(() => {
+    const at = Number(params.at);
+    return Number.isFinite(at) && at > 0 && at <= Date.now() ? new Date(at) : new Date();
+  });
   const [saving, setSaving] = useState(false);
   // Transfer ke rekening orang lain
   const [recipient, setRecipient] = useState<Recipient>({ bank: '', name: '' });
