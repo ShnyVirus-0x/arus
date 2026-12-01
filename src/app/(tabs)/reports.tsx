@@ -7,7 +7,7 @@ import { observeTransactionsBetween } from '@/data/repositories';
 import { useSettings } from '@/data/settings';
 import type { Transaction } from '@/domain/types';
 import { computeCashflow, spentByCategory } from '@/features/accounts/balance';
-import { getPayPeriod, getPreviousPayPeriod, isInPeriod } from '@/features/budget/period';
+import { getPayPeriod, getPreviousPayPeriod, isInPeriod, periodKindLabel } from '@/features/budget/period';
 import { categoryChanges, lastPeriods, projection, summarize } from '@/features/reports/insights';
 import { useLookup } from '@/features/transactions/useLookup';
 import { useObservable } from '@/hooks/useObservable';
@@ -20,6 +20,8 @@ import { colors, spacing, type } from '@/ui/theme';
 
 const EMPTY: Transaction[] = [];
 const PERIODS = 6;
+/** Batas mundur: 10 tahun (120 bulan) — cukup untuk riwayat pribadi tanpa membebani perangkat. */
+const MAX_BACK = 120;
 const R = 60;
 const C = 2 * Math.PI * R;
 
@@ -31,13 +33,18 @@ export default function ReportsScreen() {
   const [offset, setOffset] = useState(0);
 
   const current = useMemo(() => getPayPeriod(today, payday, weekendRule), [today, payday, weekendRule]);
-  const periods = useMemo(() => lastPeriods(current, PERIODS, payday, weekendRule), [current, payday, weekendRule]);
-  const selected = periods[PERIODS - 1 + offset];
+  const selected = useMemo(() => {
+    let p = current;
+    for (let i = 0; i > offset; i--) p = getPreviousPayPeriod(p, payday, weekendRule);
+    return p;
+  }, [current, offset, payday, weekendRule]);
+  // Grafik: 6 periode yang berakhir di periode terpilih, jadi bisa ditelusuri mundur tanpa batas.
+  const periods = useMemo(() => lastPeriods(selected, PERIODS, payday, weekendRule), [selected, payday, weekendRule]);
   const previous = useMemo(() => getPreviousPayPeriod(selected, payday, weekendRule), [selected, payday, weekendRule]);
 
   // Satu query untuk seluruh rentang grafik + periode pembanding.
   const rangeStart = useMemo(() => getPreviousPayPeriod(periods[0], payday, weekendRule).start, [periods, payday, weekendRule]);
-  const txs = useObservable(() => observeTransactionsBetween(rangeStart, current.end), [rangeStart.getTime(), current.end.getTime()], EMPTY);
+  const txs = useObservable(() => observeTransactionsBetween(rangeStart, selected.end), [rangeStart.getTime(), selected.end.getTime()], EMPTY);
 
   const inSelected = useMemo(() => txs.filter((t) => isInPeriod(t.occurredAt, selected)), [txs, selected]);
   const cashflow = useMemo(() => computeCashflow(inSelected), [inSelected]);
@@ -71,12 +78,12 @@ export default function ReportsScreen() {
       </Text>
 
       <View style={styles.periodRow}>
-        <Pressable onPress={() => setOffset((o) => Math.max(-(PERIODS - 1), o - 1))} disabled={offset <= -(PERIODS - 1)} accessibilityRole="button" accessibilityLabel="Periode sebelumnya" style={styles.arrow}>
-          <Icon name="chevron.left" size={18} color={offset <= -(PERIODS - 1) ? colors.border : colors.text} />
+        <Pressable onPress={() => setOffset((o) => Math.max(-MAX_BACK, o - 1))} disabled={offset <= -MAX_BACK} accessibilityRole="button" accessibilityLabel="Periode sebelumnya" style={styles.arrow}>
+          <Icon name="chevron.left" size={18} color={offset <= -MAX_BACK ? colors.border : colors.text} />
         </Pressable>
         <View style={{ alignItems: 'center' }}>
           <Text style={[type.bodyStrong, { color: colors.text }]}>{selected.label}</Text>
-          <Text style={[type.small, { color: colors.textMuted }]}>{isCurrent ? `Hari ke-${selected.dayNumber} dari ${selected.totalDays}` : 'Periode gajian'}</Text>
+          <Text style={[type.small, { color: colors.textMuted }]}>{isCurrent ? `Hari ke-${selected.dayNumber} dari ${selected.totalDays}` : periodKindLabel(selected)}</Text>
         </View>
         <Pressable onPress={() => setOffset((o) => Math.min(0, o + 1))} disabled={isCurrent} accessibilityRole="button" accessibilityLabel="Periode berikutnya" style={styles.arrow}>
           <Icon name="chevron.right" size={18} color={isCurrent ? colors.border : colors.text} />
@@ -159,7 +166,7 @@ export default function ReportsScreen() {
       <Card style={styles.pad}>
         <View style={styles.between}>
           <Text style={[type.heading, { color: colors.text }]} accessibilityRole="header">
-            {PERIODS} periode terakhir
+            {selected.isCalendarMonth ? `${PERIODS} bulan` : `${PERIODS} periode`} {isCurrent ? 'terakhir' : 's.d. ' + selected.label}
           </Text>
           <View style={{ flexDirection: 'row', gap: 12 }}>
             <Legend color={colors.primary} label="Masuk" />
@@ -172,9 +179,9 @@ export default function ReportsScreen() {
           accessibilityRole="image"
           accessibilityLabel={summaries.map((s) => `${s.period.label}: masuk ${formatRupiahCompact(s.cashflow.income)}, keluar ${formatRupiahCompact(s.cashflow.expense)}`).join('; ')}>
           {summaries.map((s, i) => {
-            const active = i === PERIODS - 1 + offset;
+            const active = i === PERIODS - 1;
             return (
-              <Pressable key={s.period.label} onPress={() => setOffset(i - (PERIODS - 1))} style={styles.barGroup} accessibilityRole="button" accessibilityLabel={`Pilih periode ${s.period.label}`}>
+              <Pressable key={s.period.label} onPress={() => setOffset((o) => o + i - (PERIODS - 1))} style={styles.barGroup} accessibilityRole="button" accessibilityLabel={`Pilih periode ${s.period.label}`}>
                 <View style={[styles.bar, { height: Math.max(2, (s.cashflow.income / maxBar) * BAR_H), backgroundColor: colors.primary, opacity: active ? 1 : 0.45 }]} />
                 <View style={[styles.bar, { height: Math.max(2, (s.cashflow.expense / maxBar) * BAR_H), backgroundColor: '#EA580C', opacity: active ? 1 : 0.45 }]} />
               </Pressable>
@@ -183,8 +190,9 @@ export default function ReportsScreen() {
         </View>
         <View style={styles.barLabels}>
           {summaries.map((s, i) => (
-            <Text key={s.period.label} style={[type.small, { flex: 1, textAlign: 'center', color: i === PERIODS - 1 + offset ? colors.text : colors.textMuted, fontWeight: i === PERIODS - 1 + offset ? '700' : '500' }]}>
-              {MONTHS_SHORT[s.period.lastDay.getMonth()]}
+            <Text key={s.period.label} style={[type.small, { flex: 1, textAlign: 'center', color: i === PERIODS - 1 ? colors.text : colors.textMuted, fontWeight: i === PERIODS - 1 ? '700' : '500' }]}>
+              {/* Bulan kalender: bulan awal; periode gajian: bulan akhir (periode 25 Mei–24 Jun ≈ "Jun"). */}
+              {MONTHS_SHORT[(s.period.isCalendarMonth ? s.period.start : s.period.lastDay).getMonth()]}
             </Text>
           ))}
         </View>

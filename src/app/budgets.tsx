@@ -46,7 +46,7 @@ export default function BudgetsScreen() {
 
   const edit = async (categoryId: string | null, name: string, current?: number) => {
     const run = async () => {
-      const amount = await promptRupiah(`Anggaran ${name}`, `Batas per periode gajian (mulai tgl ${payday}).`, current ? groupThousands(current) : '');
+      const amount = await promptRupiah(`Anggaran ${name}`, `Batas per periode (mulai tgl ${payday}).`, current ? groupThousands(current) : '');
       if (amount === null) return;
       await setBudget(categoryId, amount).catch((e) => showAlert('Gagal menyimpan', e instanceof Error ? e.message : String(e)));
     };
@@ -104,7 +104,7 @@ export default function BudgetsScreen() {
                   </View>
                 </>
               ) : (
-                <Text style={[type.caption, { color: colors.textMuted }]}>Ketuk untuk mengatur anggaran total per periode gajian.</Text>
+                <Text style={[type.caption, { color: colors.textMuted }]}>Ketuk untuk mengatur anggaran total per periode.</Text>
               )}
             </View>
           </Card>
@@ -162,7 +162,7 @@ export default function BudgetsScreen() {
             })}
           </Card>
         </View>
-        <Text style={[type.caption, { color: colors.textMuted, textAlign: 'center' }]}>Ketuk kategori untuk mengatur batasnya. Anggaran berlaku untuk setiap periode gajian.</Text>
+        <Text style={[type.caption, { color: colors.textMuted, textAlign: 'center' }]}>Ketuk kategori untuk mengatur batasnya. Anggaran berlaku untuk setiap periode.</Text>
       </ScrollView>
     </View>
   );

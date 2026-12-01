@@ -1,4 +1,4 @@
-import { getPayPeriod, getPreviousPayPeriod, isInPeriod } from './period';
+import { getPayPeriod, getPreviousPayPeriod, isInPeriod, periodKindLabel } from './period';
 
 const d = (y: number, m: number, day: number, h = 12) => new Date(y, m - 1, day, h);
 const ymd = (date: Date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()];
@@ -77,5 +77,19 @@ describe('isInPeriod', () => {
     expect(isInPeriod(new Date(2026, 11, 24, 23, 59).getTime(), p)).toBe(true);
     expect(isInPeriod(new Date(2026, 11, 25, 0, 0).getTime(), p)).toBe(false);
     expect(isInPeriod(new Date(2026, 10, 24, 23, 59).getTime(), p)).toBe(false);
+  });
+});
+
+describe('periode per bulan kalender (awal periode = 1)', () => {
+  it('label nama bulan, jumlah hari sesuai bulan, dan bisa mundur ke bulan mana pun', () => {
+    const dec = getPayPeriod(new Date(2026, 11, 1, 9), 1, 'none');
+    expect(dec).toMatchObject({ label: 'Desember 2026', isCalendarMonth: true, totalDays: 31, dayNumber: 1 });
+    expect(periodKindLabel(dec)).toBe('Bulan kalender');
+    let p = dec;
+    for (let i = 0; i < 6; i++) p = getPreviousPayPeriod(p, 1, 'none');
+    expect(p).toMatchObject({ label: 'Juni 2026', totalDays: 30 });
+    expect(getPayPeriod(new Date(2028, 1, 10), 1, 'none')).toMatchObject({ label: 'Februari 2028', totalDays: 29 });
+    // Periode gajian (25) tetap memakai rentang tanggal.
+    expect(getPayPeriod(new Date(2026, 11, 1), 25, 'none')).toMatchObject({ label: '25 Nov – 24 Des', isCalendarMonth: false });
   });
 });

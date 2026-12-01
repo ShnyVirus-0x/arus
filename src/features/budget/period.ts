@@ -1,5 +1,5 @@
 import type { WeekendRule } from '@/domain/types';
-import { addDays, daysInMonth, diffCalendarDays, formatDateRange, startOfDay } from '@/lib/date';
+import { addDays, daysInMonth, diffCalendarDays, formatDateRange, MONTHS_LONG, startOfDay } from '@/lib/date';
 
 /**
  * Periode anggaran berbasis tanggal gajian.
@@ -20,8 +20,10 @@ export interface PayPeriod {
   dayNumber: number;
   /** Sisa hari, TERMASUK hari ini. */
   daysLeft: number;
-  /** "25 Nov – 24 Des" */
+  /** "25 Nov – 24 Des", atau "Juni 2026" bila periodenya tepat satu bulan kalender. */
   label: string;
+  /** true bila periode = 1 bulan kalender penuh (awal periode tanggal 1). */
+  isCalendarMonth: boolean;
 }
 
 /** Tanggal gajian untuk bulan ke-`monthSerial` (tahun × 12 + bulan). */
@@ -70,8 +72,18 @@ export function getPayPeriod(now: Date, payday: number, rule: WeekendRule = 'non
     totalDays,
     dayNumber,
     daysLeft: totalDays - dayNumber + 1,
-    label: formatDateRange(start, lastDay),
+    label: isCalendarMonth(start, end) ? `${MONTHS_LONG[start.getMonth()]} ${start.getFullYear()}` : formatDateRange(start, lastDay),
+    isCalendarMonth: isCalendarMonth(start, end),
   };
+}
+
+function isCalendarMonth(start: Date, end: Date): boolean {
+  return start.getDate() === 1 && end.getDate() === 1 && diffCalendarDays(start, end) === daysInMonth(start.getFullYear(), start.getMonth());
+}
+
+/** Keterangan jenis periode untuk subjudul: "Bulan kalender" / "Periode gajian". */
+export function periodKindLabel(period: PayPeriod): string {
+  return period.isCalendarMonth ? 'Bulan kalender' : 'Periode gajian';
 }
 
 /** Periode sebelumnya, untuk perbandingan di laporan. */

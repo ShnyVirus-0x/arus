@@ -7,7 +7,7 @@ import { deleteTransaction, observeTransactionsBetween } from '@/data/repositori
 import { useSettings } from '@/data/settings';
 import type { Transaction } from '@/domain/types';
 import { computeCashflow } from '@/features/accounts/balance';
-import { getNextPayPeriod, getPayPeriod, getPreviousPayPeriod, type PayPeriod } from '@/features/budget/period';
+import { getNextPayPeriod, getPayPeriod, getPreviousPayPeriod, periodKindLabel, type PayPeriod } from '@/features/budget/period';
 import { filterTransactions, groupByDay, type QuickFilter } from '@/features/transactions/grouping';
 import { TransactionRow } from '@/features/transactions/TransactionRow';
 import { useLookup } from '@/features/transactions/useLookup';
@@ -99,7 +99,7 @@ export default function TransactionsScreen() {
         </Pressable>
         <View style={{ alignItems: 'center' }}>
           <Text style={[type.bodyStrong, { color: colors.text }]}>{period.label}</Text>
-          <Text style={[type.small, { color: colors.textMuted }]}>{offset === 0 ? 'Periode berjalan' : 'Periode gajian'}</Text>
+          <Text style={[type.small, { color: colors.textMuted }]}>{offset === 0 ? (period.isCalendarMonth ? 'Bulan berjalan' : 'Periode berjalan') : periodKindLabel(period)}</Text>
         </View>
         <Pressable
           accessibilityRole="button"

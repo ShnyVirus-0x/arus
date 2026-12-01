@@ -174,7 +174,7 @@ export default function HomeScreen() {
               </>
             ) : (
               <Text style={[type.caption, { color: colors.textMuted }]}>
-                Belum ada anggaran. Ketuk untuk mengatur batas pengeluaran per periode gajian. Sisa {d.period.daysLeft} hari di
+                Belum ada anggaran. Ketuk untuk mengatur batas pengeluaran per periode. Sisa {d.period.daysLeft} hari di
                 periode ini.
               </Text>
             )}
