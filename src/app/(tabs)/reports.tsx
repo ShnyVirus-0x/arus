@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +10,7 @@ import type { Transaction } from '@/domain/types';
 import { computeCashflow, spentByCategory } from '@/features/accounts/balance';
 import { getPayPeriod, getPreviousPayPeriod, isInPeriod, periodKindLabel } from '@/features/budget/period';
 import { categoryChanges, lastPeriods, projection, summarize } from '@/features/reports/insights';
+import { TransactionRow } from '@/features/transactions/TransactionRow';
 import { useLookup } from '@/features/transactions/useLookup';
 import { useObservable } from '@/hooks/useObservable';
 import { useToday } from '@/hooks/useToday';
@@ -31,6 +33,8 @@ export default function ReportsScreen() {
   const { payday, weekendRule } = useSettings();
   const { lookup } = useLookup();
   const [offset, setOffset] = useState(0);
+  /** Kategori yang sedang dibuka rinciannya. */
+  const [openCat, setOpenCat] = useState<string | null>(null);
 
   const current = useMemo(() => getPayPeriod(today, payday, weekendRule), [today, payday, weekendRule]);
   const selected = useMemo(() => {
@@ -142,23 +146,46 @@ export default function ReportsScreen() {
             </View>
             {byCategory.map(({ id, category, amount }) => {
               const ch = changes.find((c) => c.categoryId === id);
+              const open = openCat === id;
+              // Rincian: transaksi kategori ini di periode terpilih, terbesar dulu.
+              const items = open ? inSelected.filter((t) => t.type === 'expense' && t.categoryId === id).sort((a, b) => b.amount - a.amount) : [];
               return (
-                <View key={id} style={styles.legend}>
-                  <IconCircle icon={category?.icon ?? 'questionmark.circle'} color={category?.color ?? colors.textMuted} size={30} />
-                  <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
-                    {category?.name ?? 'Tanpa kategori'}
-                  </Text>
-                  {ch?.changeRatio != null && Math.abs(ch.changeRatio) >= 0.1 ? (
-                    <Text style={[type.small, { color: ch.changeRatio > 0 ? colors.expense : colors.income }]}>
-                      {ch.changeRatio > 0 ? '▲' : '▼'} {Math.round(Math.abs(ch.changeRatio) * 100)}%
+                <View key={id}>
+                  <Pressable
+                    onPress={() => setOpenCat(open ? null : id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: open }}
+                    accessibilityHint="Ketuk untuk melihat rincian transaksi"
+                    style={({ pressed }) => [styles.legend, pressed && { opacity: 0.6 }]}>
+                    <IconCircle icon={category?.icon ?? 'questionmark.circle'} color={category?.color ?? colors.textMuted} size={30} />
+                    <Text style={[type.body, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                      {category?.name ?? 'Tanpa kategori'}
                     </Text>
+                    {ch?.changeRatio != null && Math.abs(ch.changeRatio) >= 0.1 ? (
+                      <Text style={[type.small, { color: ch.changeRatio > 0 ? colors.expense : colors.income }]}>
+                        {ch.changeRatio > 0 ? '▲' : '▼'} {Math.round(Math.abs(ch.changeRatio) * 100)}%
+                      </Text>
+                    ) : null}
+                    <Text style={[type.small, { color: colors.textMuted, width: 36, textAlign: 'right' }]}>{Math.round((amount / cashflow.expense) * 100)}%</Text>
+                    <Text style={[type.caption, { color: colors.text, fontWeight: '600', width: 96, textAlign: 'right', fontVariant: ['tabular-nums'] }]}>{formatRupiah(amount)}</Text>
+                    <View style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}>
+                      <Icon name="chevron.right" size={12} color={colors.textMuted} />
+                    </View>
+                  </Pressable>
+                  {open ? (
+                    <View style={styles.detail}>
+                      <Text style={[type.small, { color: colors.textMuted, paddingHorizontal: spacing.md, paddingTop: spacing.sm }]}>
+                        {items.length} transaksi · terbesar di atas · ketuk untuk mengubah
+                      </Text>
+                      {items.map((tx, i) => (
+                        <TransactionRow key={tx.id} tx={tx} lookup={lookup} showDivider={i > 0} meta="date" onPress={(t) => router.push({ pathname: '/add', params: { id: t.id } })} />
+                      ))}
+                    </View>
                   ) : null}
-                  <Text style={[type.small, { color: colors.textMuted, width: 36, textAlign: 'right' }]}>{Math.round((amount / cashflow.expense) * 100)}%</Text>
-                  <Text style={[type.caption, { color: colors.text, fontWeight: '600', width: 96, textAlign: 'right', fontVariant: ['tabular-nums'] }]}>{formatRupiah(amount)}</Text>
                 </View>
               );
             })}
-            <Text style={[type.small, { color: colors.textMuted }]}>▲▼ dibanding periode lalu pada hari yang sama.</Text>
+            <Text style={[type.small, { color: colors.textMuted }]}>Ketuk kategori untuk melihat isinya. ▲▼ dibanding periode lalu pada hari yang sama.</Text>
           </>
         )}
       </Card>
@@ -253,7 +280,8 @@ const styles = StyleSheet.create({
   cell: { flex: 1, backgroundColor: '#F7F8FA', borderRadius: 14, padding: 12, gap: 2 },
   donutWrap: { alignItems: 'center', justifyContent: 'center', height: 176 },
   donutLabel: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  legend: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
+  detail: { marginTop: spacing.xs, marginBottom: spacing.sm, borderRadius: 14, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
+  legend: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   bars: { flexDirection: 'row', alignItems: 'flex-end', borderBottomWidth: 1, borderBottomColor: colors.border },
   barGroup: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 3, height: '100%' },
   bar: { width: 12, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
